@@ -287,7 +287,7 @@ function updateAgo() {
 function route(force) {
   const key = (location.hash.slice(1) || 'overview').split('/')[0];
   const v = VIEWS[key] || VIEWS.overview;
-  if (!force && state.view?.key === key) return;
+  if (!force && state.view?.key === key) { state.view?.onHash?.(); return; }
   hideTip();
   state.view?.destroy?.();
   $$('.nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === key));
@@ -951,17 +951,30 @@ function renderInbox(el) {
       </div>`).join('') : `<div class="empty">${filter === 'unread' ? 'No unread mail 🎉' : 'Nothing here'}</div>`;
     $$('.mail-item', el).forEach((it) => (it.onclick = () => open(it.dataset.uid)));
   }
+  // Phones show one pane at a time: the list, or the open email with a back button.
+  const inboxEl = $('.inbox', el);
+  function backToList() {
+    current = null;
+    inboxEl.classList.remove('reading');
+    history.replaceState(null, '', '#inbox');
+    drawList();
+    $('#main').scrollTop = 0;
+  }
   async function open(uid) {
     current = uid;
     history.replaceState(null, '', `#inbox/${uid}`);
+    inboxEl.classList.add('reading');
+    $('#main').scrollTop = 0;
     drawList();
     const card = $('#m-reader-card', el);
-    card.innerHTML = `<div class="reader"><div class="skeleton" style="height:28px;width:60%;margin-bottom:16px"></div><div class="skeleton" style="height:160px"></div></div>`;
+    card.innerHTML = `<div class="reader"><button class="btn sm ghost reader-back" aria-label="Back to inbox">‹ Inbox</button><div class="skeleton" style="height:28px;width:60%;margin-bottom:16px"></div><div class="skeleton" style="height:160px"></div></div>`;
+    card.querySelector('.reader-back').onclick = backToList;
     try {
       const m = await api(`/api/email/${uid}`);
       const local = messages.find((x) => String(x.uid) === String(uid)); if (local) local.seen = true;
       drawList();
       card.innerHTML = `<div class="reader">
+          <button class="btn sm ghost reader-back" id="m-back" aria-label="Back to inbox">‹ Inbox</button>
           <h2>${esc(m.subject)}</h2>
           <div class="hdr"><div class="avatar">${esc((m.from.name || m.from.address || '?')[0].toUpperCase())}</div>
             <div class="grow"><div><b>${esc(m.from.name || m.from.address)}</b> <span class="muted">&lt;${esc(m.from.address)}&gt;</span></div><div class="muted" style="font-size:12.5px">to ${esc(m.to?.address || '')} · ${new Date(m.date).toLocaleString('en-GB')}</div></div>
@@ -976,6 +989,7 @@ function renderInbox(el) {
           <textarea class="prose" id="m-text" placeholder="Write your reply…  (⌘↩ to send)" required></textarea>
           <div class="actions"><button class="btn primary" id="m-send">${I.send} Send reply</button><span class="muted" style="font-size:12.5px">Sent via SMTP and saved to your Sent folder</span></div>
         </form>`;
+      $('#m-back', card).onclick = backToList;
       $('#m-html', card)?.addEventListener('click', (e) => {
         const body = $('#m-body', card);
         if (body.querySelector('iframe')) { body.textContent = m.text; e.target.textContent = 'Show formatted'; return; }
@@ -1002,7 +1016,9 @@ function renderInbox(el) {
     } catch (e) { card.innerHTML = `<div class="empty"><div class="error-msg">${esc(e.message)}</div></div>`; }
   }
   load();
-  return { onMail: load, update: (snap, why) => { if (why !== 'uptime' && why !== 'init') { const n = snap.inbox?.unread; if (n !== el.__lastUnread) { el.__lastUnread = n; load(); } } } };
+  // Hash changed while the inbox is open (e.g. a notification tap): open that email, or go back.
+  const onHash = () => { const uid = location.hash.split('/')[1]; if (uid && uid !== String(current)) open(uid); else if (!uid && current) backToList(); };
+  return { onHash, onMail: load, update: (snap, why) => { if (why !== 'uptime' && why !== 'init') { const n = snap.inbox?.unread; if (n !== el.__lastUnread) { el.__lastUnread = n; load(); } } } };
 }
 
 // ------------------------------------------------------------------ Settings

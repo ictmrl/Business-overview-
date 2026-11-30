@@ -554,3 +554,19 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
 .notif-log > div { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1.4fr); }
 .notif-log .error-msg, .notif-log .ok-msg { margin: 0; min-height: 0; font-size: 12px; }
 @media (max-width: 700px) { .notif-diag > div, .notif-log > div { grid-template-columns: minmax(0, 1fr); } }
+/* Inbox on phones: one pane at a time, like Mail */
+.reader-back { display: none; margin: -6px 0 10px -8px; }
+@media (max-width: 900px) {
+  .inbox .card:first-child { min-height: 60vh; }
+  .inbox.reading .card:first-child { display: none; }
+  .inbox:not(.reading) #m-reader-card { display: none; }
+  .inbox.reading #m-reader-card { min-height: calc(100vh - 170px); }
+  .reader-back { display: inline-flex; }
+  .reader { padding: 18px 16px; }
+  .reader .hdr { flex-wrap: wrap; }
+  .composer textarea { min-height: 90px; }
+}
+@media (max-width: 900px) {
+  .reader .hdr .grow { flex: 1 1 calc(100% - 60px); min-width: 0; }
+  .reader .hdr .grow > div { overflow-wrap: anywhere; }
+}
