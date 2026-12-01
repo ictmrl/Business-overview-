@@ -46,6 +46,24 @@ async function setBadge(n) {
   } catch { /* badges not supported here */ }
 }
 /** The app was opened or brought to the front: new subscribers count as seen. */
+/** Sidebar inbox count. */
+function drawUnreadBadge(snap) {
+  const ub = $('#unread-badge');
+  if (ub) { const n = snap?.inbox?.unread || 0; ub.hidden = !n; ub.textContent = n; }
+}
+/** Reading or un-reading an email: update the counts straight away (the server confirms moments later). */
+function adjustUnread(delta) {
+  const snap = state.snap;
+  if (!snap?.inbox) return;
+  snap.inbox.unread = Math.max(0, (snap.inbox.unread || 0) + delta);
+  drawUnreadBadge(snap);
+  if (snap.badge && snap.sources?.email?.state === 'live') {
+    snap.badge.emails = Math.max(0, (snap.badge.emails || 0) + delta);
+    snap.badge.total = Math.max(0, (snap.badge.total || 0) + delta);
+    setBadge(snap.badge.total);
+  }
+}
+
 async function markAppSeen() {
   try { const r = await api('/api/push/seen', { body: {} }); setBadge(r.badge?.total || 0); } catch {}
 }
@@ -274,8 +292,7 @@ function setSnap(snap) {
   $('#biz') && ($('#biz').textContent = snap.businessName || 'Tutorise');
   drawTasksBadge(snap.tasks);
   if (snap.badge) setBadge(snap.badge.total);
-  const ub = $('#unread-badge');
-  if (ub) { const n = snap.inbox?.unread || 0; ub.hidden = !n; ub.textContent = n; }
+  drawUnreadBadge(snap);
   updateAgo();
   state.view?.update?.(snap);
 }
@@ -971,7 +988,8 @@ function renderInbox(el) {
     card.querySelector('.reader-back').onclick = backToList;
     try {
       const m = await api(`/api/email/${uid}`);
-      const local = messages.find((x) => String(x.uid) === String(uid)); if (local) local.seen = true;
+      const local = messages.find((x) => String(x.uid) === String(uid));
+      if (local && !local.seen) { local.seen = true; adjustUnread(-1); }
       drawList();
       card.innerHTML = `<div class="reader">
           <button class="btn sm ghost reader-back" id="m-back" aria-label="Back to inbox">‹ Inbox</button>
@@ -999,7 +1017,7 @@ function renderInbox(el) {
         body.textContent = ''; body.appendChild(f);
         e.target.textContent = 'Show plain text';
       });
-      $('#m-unread', card).onclick = async () => { await api(`/api/email/${uid}/flag`, { body: { flag: 'seen', on: false } }); if (local) local.seen = false; drawList(); toast('Marked as unread'); };
+      $('#m-unread', card).onclick = async () => { await api(`/api/email/${uid}/flag`, { body: { flag: 'seen', on: false } }); if (local && local.seen) { local.seen = false; adjustUnread(1); } drawList(); toast('Marked as unread'); };
       const ta = $('#m-text', card);
       ta.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#m-reply', card).requestSubmit(); };
       $('#m-reply', card).onsubmit = async (e) => {

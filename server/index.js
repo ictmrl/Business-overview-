@@ -204,10 +204,13 @@ function recordDaily(out) {
 
 let loop;
 let collecting = false;
+let tickAgain = false;
 async function tick() {
-  if (collecting) return;
+  // A refresh requested while one is running runs straight after it, not on the next interval.
+  if (collecting) { tickAgain = true; return; }
   collecting = true;
-  try { await collect(); } catch (e) { console.error('collect failed', e); } finally { collecting = false; }
+  try { await collect(); } catch (e) { console.error('collect failed', e); }
+  finally { collecting = false; if (tickAgain) { tickAgain = false; tick(); } }
 }
 function restartLoop() {
   clearInterval(loop);
@@ -337,13 +340,16 @@ api.get('/email', async (req, res) => {
 api.get('/email/:uid', async (req, res) => {
   try {
     if (usingDemoMail()) { demoMail.markSeen(req.params.uid); const m = demoMail.get(req.params.uid); return m ? res.json({ ...m, to: { name: 'You', address: 'hello@tutorise.uk' }, attachments: [] }) : res.status(404).json({ error: 'Not found' }); }
-    res.json(await mail.getMessage(emailCfg(), req.params.uid));
+    const m = await mail.getMessage(emailCfg(), req.params.uid); // marks it read on the server
+    res.json(m);
+    tick(); // recount unread now so the badge updates everywhere
   } catch (e) { res.status(502).json({ error: e.message }); }
 });
 api.post('/email/:uid/flag', async (req, res) => {
   try {
     if (usingDemoMail()) { if (req.body.flag === 'seen' && req.body.on) demoMail.markSeen(req.params.uid); return res.json({ ok: true }); }
     await mail.setFlag(emailCfg(), req.params.uid, req.body.flag, !!req.body.on);
+    tick();
     res.json({ ok: true });
   } catch (e) { res.status(502).json({ error: e.message }); }
 });
