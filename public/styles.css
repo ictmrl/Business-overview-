@@ -570,3 +570,20 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
   .reader .hdr .grow { flex: 1 1 calc(100% - 60px); min-width: 0; }
   .reader .hdr .grow > div { overflow-wrap: anywhere; }
 }
+
+/* Canned replies */
+.canned-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.canned-bar select { width: auto; max-width: 100%; padding: 7px 10px; }
+.canned-suggest { font-size: 12.5px; color: var(--muted); display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.canned-chip { cursor: pointer; font: inherit; font-size: 12px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.canned-chip:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.canned-follow { margin: 0; font-size: 12.5px; }
+.composer textarea { min-height: 150px; }
+.canned-cat { margin: 18px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.canned-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 6px; }
+.canned-edit { padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-strong); margin-bottom: 8px; }
+.canned-edit textarea { font-size: 13px; }
+/* Open email + reply scroll together, so a long canned reply never squeezes the composer */
+#m-reader-card { overflow-y: auto; }
+#m-reader-card .reader { flex: 0 0 auto; overflow: visible; }
+#m-reader-card .composer { flex: 0 0 auto; }

@@ -19,6 +19,7 @@ import { startUptime, uptimeSnapshot, checkAll, parseUrls } from './sources/upti
 import * as mail from './sources/email.js';
 import { tasksRouter, tasksSummary, overdueTasks } from './tasks.js';
 import { pushRouter, checkForNotifications, badgeParts } from './push.js';
+import { cannedRouter } from './canned.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const problems = hostedConfigProblems();
@@ -370,6 +371,7 @@ api.use('/tasks', tasksRouter((summary) => {
   checkForNotifications(snapshot, overdueTasks()).catch(() => {});
 }));
 api.use('/push', pushRouter(() => snapshot));
+api.use('/canned', cannedRouter());
 app.use('/api', api);
 
 // Static frontend

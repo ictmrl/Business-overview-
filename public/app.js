@@ -362,7 +362,8 @@ function drawSplit(box, s) {
     box.__sig = sig;
   }
   box.querySelector('.split-bar').setAttribute('aria-label', segs.map((x) => `${x.v} ${x.label}`).join(', '));
-  requestAnimationFrame(() => segs.forEach((x) => { box.querySelector(`.split-bar .${x.k}`).style.width = `${(x.v / tot) * 100}%`; }));
+  const bars = segs.map((x) => [box.querySelector(`.split-bar .${x.k}`), `${(x.v / tot) * 100}%`]);
+  requestAnimationFrame(() => bars.forEach(([el, w]) => { if (el) el.style.width = w; }));
   segs.forEach((x) => countUp(box.querySelector(`.sp-${x.k}`), x.v));
   box.querySelector('.sp-ending').textContent = s.trialsEndingSoon ? `${int(s.trialsEndingSoon)} trials ending ≤3 days` : '';
 }
@@ -537,7 +538,8 @@ function renderOverview(el) {
     if (!c) return;
     countUp($('#h-cost-mtd', el), c.mtd, (n) => money(n, 'GBP'));
     countUp($('#h-cost-est', el), c.projected, (n) => money(n, 'GBP'));
-    requestAnimationFrame(() => ($('#h-cost-bar', el).style.width = `${c.projected ? Math.min(100, (c.mtd / c.projected) * 100) : 0}%`));
+    const bar = $('#h-cost-bar', el); // look it up now: the view may have changed by the next frame
+    requestAnimationFrame(() => { if (bar) bar.style.width = `${c.projected ? Math.min(100, (c.mtd / c.projected) * 100) : 0}%`; });
     const parts = (c.byProvider || []).map((p) => `${p.name} ${money(p.mtd, 'GBP')}`);
     const top = (c.byFeature || [])[0];
     if (top) parts.push(`top: ${top.name} ${money(top.mtd, 'GBP')}`);
@@ -720,6 +722,41 @@ function renderAI(el) {
   }
   return { update };
 }
+
+// ------------------------------------------------------------------ Canned replies
+let cannedCache = null;
+async function loadCanned(force) {
+  if (!cannedCache || force) cannedCache = (await api('/api/canned')).replies;
+  return cannedCache;
+}
+const longDate = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+function plusOneMonth(d = new Date()) {
+  const x = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  x.setDate(Math.min(d.getDate(), new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()));
+  return x;
+}
+/** Fill a canned reply's {{placeholders}} for this email. [Brackets] are left for you. */
+function fillCanned(text, m) {
+  const name = (m.from?.name || '').replace(/["']/g, '').trim();
+  const first = name && !/@/.test(name) ? name.split(/\s+/)[0] : 'there';
+  const vals = {
+    first_name: first,
+    sender_email: m.from?.address || '',
+    subject: m.subject || '',
+    my_name: state.auth?.user?.name || '',
+    business: state.snap?.businessName || 'Tutorise',
+    today: longDate(new Date()),
+    deadline_1_month: longDate(plusOneMonth()),
+  };
+  return String(text).replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (all, k) => (k.toLowerCase() in vals ? vals[k.toLowerCase()] : all));
+}
+/** Suggest canned replies whose keywords appear in the email (best match first). */
+function suggestCanned(replies, m) {
+  const hay = ` ${(m.subject || '')} ${(m.text || '')} `.toLowerCase().replace(/[’]/g, "'");
+  return replies.map((r) => ({ r, score: (r.keywords || []).reduce((t, k) => t + (k && hay.includes(k.toLowerCase().replace(/[’]/g, "'")) ? (k.includes(' ') ? 2 : 1) : 0), 0) }))
+    .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 2).map((x) => x.r);
+}
+const UNFILLED = /\[[^\]\n]{2,120}\]/;
 
 // ------------------------------------------------------------------ Tasks
 /** Sidebar badge: overdue (red) or, if none, due within a week (amber). */
@@ -1004,8 +1041,10 @@ function renderInbox(el) {
         </div>
         <form class="composer" id="m-reply">
           <div style="display:flex;align-items:center;gap:8px;font-size:13px" class="muted">${I.reply.replace('<svg', '<svg width="16" height="16"')} Reply to <b style="color:var(--text)">${esc(m.from.address)}</b>${m.answered ? ' · <span class="status good">Replied</span>' : ''}</div>
+          <div class="canned-bar"><select id="m-canned" aria-label="Insert a canned reply"><option value="">Canned reply…</option></select><span class="canned-suggest" id="m-suggest"></span></div>
           <textarea class="prose" id="m-text" placeholder="Write your reply…  (⌘↩ to send)" required></textarea>
-          <div class="actions"><button class="btn primary" id="m-send">${I.send} Send reply</button><span class="muted" style="font-size:12.5px">Sent via SMTP and saved to your Sent folder</span></div>
+          <label class="check canned-follow" id="m-follow-wrap" hidden><input type="checkbox" id="m-follow" checked> <span id="m-follow-label"></span></label>
+          <div class="actions"><button class="btn primary" id="m-send">${I.send} Send reply</button><span class="muted" style="font-size:12.5px" id="m-hint">Sent via SMTP and saved to your Sent folder</span></div>
         </form>`;
       $('#m-back', card).onclick = backToList;
       $('#m-html', card)?.addEventListener('click', (e) => {
@@ -1020,14 +1059,58 @@ function renderInbox(el) {
       $('#m-unread', card).onclick = async () => { await api(`/api/email/${uid}/flag`, { body: { flag: 'seen', on: false } }); if (local && local.seen) { local.seen = false; adjustUnread(1); } drawList(); toast('Marked as unread'); };
       const ta = $('#m-text', card);
       ta.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#m-reply', card).requestSubmit(); };
+      // Canned replies: menu grouped by category, suggestions from the email's wording,
+      // placeholders filled, and an optional follow-up task for replies with deadlines.
+      let chosen = null;
+      const followWrap = $('#m-follow-wrap', card);
+      const insertCanned = (r) => {
+        if (ta.value.trim() && ta.value.trim() !== (chosen ? fillCanned(chosen.body, m).trim() : '') && !confirm('Replace what you’ve written with this canned reply?')) return;
+        chosen = r;
+        ta.value = fillCanned(r.body, m);
+        $('#m-canned', card).value = r.id;
+        if (r.followUp) {
+          const due = addDays(new Date().toISOString().slice(0, 10), r.followUp.days);
+          $('#m-follow-label', card).textContent = `Also add a task: “${fillCanned(r.followUp.title, m)}”, due ${fmtDay(due, { day: 'numeric', month: 'short' })}`;
+          $('#m-follow', card).checked = true;
+          followWrap.hidden = false;
+        } else followWrap.hidden = true;
+        $('#m-hint', card).textContent = UNFILLED.test(ta.value) ? 'Fill in or delete the [bracketed] parts before sending.' : 'Sent via SMTP and saved to your Sent folder';
+        ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight + 4, Math.round(innerHeight * 0.6))}px`; // show the whole reply
+        $('#m-reply', card).scrollIntoView({ block: 'nearest' });
+        ta.focus();
+        const hit = UNFILLED.exec(ta.value);
+        if (hit) { ta.setSelectionRange(hit.index, hit.index + hit[0].length); ta.scrollTop = Math.max(0, ta.scrollHeight * (hit.index / ta.value.length) - 40); }
+        else ta.setSelectionRange(0, 0);
+      };
+      loadCanned().then((replies) => {
+        const sel = $('#m-canned', card);
+        if (!sel) return;
+        const cats = [...new Set(replies.map((r) => r.category))];
+        sel.innerHTML = '<option value="">Canned reply…</option>' + cats.map((c) => `<optgroup label="${esc(c)}">${replies.filter((r) => r.category === c).map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join('')}</optgroup>`).join('');
+        sel.onchange = () => { const r = replies.find((x) => x.id === sel.value); if (r) insertCanned(r); else sel.value = chosen?.id || ''; };
+        const sug = suggestCanned(replies, m);
+        $('#m-suggest', card).innerHTML = sug.length ? 'Suggested: ' + sug.map((r) => `<button type="button" class="tag canned-chip" data-canned="${esc(r.id)}">${esc(r.category)}</button>`).join(' ') : '';
+        $$('[data-canned]', card).forEach((b) => (b.onclick = () => insertCanned(replies.find((x) => x.id === b.dataset.canned))));
+      }).catch(() => { $('#m-canned', card)?.remove(); });
+      ta.addEventListener('input', () => { $('#m-hint', card).textContent = UNFILLED.test(ta.value) ? 'Fill in or delete the [bracketed] parts before sending.' : 'Sent via SMTP and saved to your Sent folder'; });
+
       $('#m-reply', card).onsubmit = async (e) => {
         e.preventDefault();
+        const left = UNFILLED.exec(ta.value);
+        if (left && !confirm(`Your reply still contains ${left[0]}. Send it anyway?`)) { ta.focus(); ta.setSelectionRange(left.index, left.index + left[0].length); return; }
         const btn = $('#m-send', card); btn.disabled = true; btn.textContent = 'Sending…';
         try {
           const r = await api(`/api/email/${uid}/reply`, { body: { text: ta.value } });
-          toast(r.demo ? 'Demo mode — reply not actually sent' : 'Reply sent ✓');
+          let note = r.demo ? 'Demo mode: reply not actually sent' : 'Reply sent ✓';
+          if (chosen?.followUp && !followWrap.hidden && $('#m-follow', card).checked) {
+            try {
+              await api('/api/tasks', { body: { title: fillCanned(chosen.followUp.title, m), dueDate: addDays(new Date().toISOString().slice(0, 10), chosen.followUp.days), repeat: 'none', notes: `Email “${m.subject}” from ${m.from?.name || ''} <${m.from?.address || ''}>` } });
+              note += ' · follow-up task added';
+            } catch (err2) { note += ` · couldn’t add the task: ${err2.message}`; }
+          }
+          toast(note);
           if (local) local.answered = true;
-          ta.value = ''; drawList();
+          ta.value = ''; chosen = null; followWrap.hidden = true; $('#m-canned', card).value = ''; drawList();
         } catch (err) { toast(err.message); }
         btn.disabled = false; btn.innerHTML = `${I.send} Send reply`;
       };
@@ -1109,6 +1192,7 @@ const SECTIONS = {
       { k: 'intervalSeconds', label: 'Check every (seconds)', type: 'number' },
     ],
   },
+  canned: { title: 'Canned replies', custom: true },
   notifications: { title: 'Notifications', custom: true },
   security: { title: 'Security & login', custom: true },
 };
@@ -1135,7 +1219,7 @@ function renderSettings(el) {
     statusDot();
     const def = SECTIONS[section];
     const body = $('#s-body', el);
-    if (def.custom) return section === 'notifications' ? drawNotifications(body) : drawSecurity(body);
+    if (def.custom) return section === 'notifications' ? drawNotifications(body) : section === 'canned' ? drawCanned(body) : drawSecurity(body);
     const vals = structuredClone(data.settings[section]);
     const fieldHtml = (f) => {
       if (f.show && !f.show(vals)) return '';
@@ -1215,6 +1299,59 @@ function renderSettings(el) {
       try { const r = await api(`/api/settings/${section}/test`, { body: collect() }); msg.className = 'form-msg ok-msg'; msg.textContent = '✓ ' + r.message; }
       catch (err) { msg.className = 'form-msg error-msg'; msg.textContent = '✕ ' + err.message; }
     });
+  }
+
+  async function drawCanned(body) {
+    body.innerHTML = '<div class="skeleton" style="height:160px"></div>';
+    let replies, customised;
+    try { const r = await api('/api/canned'); replies = r.replies.map((x) => ({ ...x })); customised = r.customised; }
+    catch (e) { body.innerHTML = `<div class="error-msg">${esc(e.message)}</div>`; return; }
+    let open = null;
+    const render = () => {
+      const cats = [...new Set(replies.map((r) => r.category))];
+      body.innerHTML = `<div class="card-head"><h3 style="font-size:17px">Canned replies</h3><div class="right"><button class="btn sm" id="c-add">+ New reply</button></div></div>
+        <p class="section-desc">Ready-made replies for common emails, inserted from the <b>Canned reply</b> menu when you reply in the Inbox. These are filled in automatically: <code>{{first_name}}</code> <code>{{sender_email}}</code> <code>{{subject}}</code> <code>{{my_name}}</code> <code>{{business}}</code> <code>{{today}}</code> <code>{{deadline_1_month}}</code>. Anything in <b>[square brackets]</b> is highlighted for you to complete before sending. Keywords decide which replies are suggested for an email. A follow-up task is added to Tasks when you send (you can untick it).</p>
+        ${cats.map((c) => `<div class="canned-cat">${esc(c)}</div>` + replies.filter((r) => r.category === c).map((r) => {
+          const i = replies.indexOf(r);
+          if (open !== i) return `<div class="canned-row"><div style="flex:1;min-width:0"><b>${esc(r.title)}</b><div class="muted" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.body.replace(/\s+/g, ' ').slice(0, 140))}</div></div>${r.followUp ? `<span class="tag" title="${esc(r.followUp.title)}">task +${r.followUp.days}d</span>` : ''}<button class="btn sm" data-edit="${i}">Edit</button></div>`;
+          return `<form class="canned-edit" data-form="${i}">
+            <div class="form-grid">
+              <div class="field"><label>Title</label><input type="text" name="title" value="${esc(r.title)}" maxlength="80" required></div>
+              <div class="field"><label>Category</label><input type="text" name="category" value="${esc(r.category)}" maxlength="40" list="c-cats"></div>
+              <div class="field full"><label>Reply</label><textarea class="prose" name="body" rows="14">${esc(r.body)}</textarea></div>
+              <div class="field full"><label>Keywords (comma-separated)</label><input type="text" name="keywords" value="${esc((r.keywords || []).join(', '))}"><span class="hint">Words or phrases that suggest this reply, e.g. refund, money back</span></div>
+              <div class="field"><label>Follow-up task (optional)</label><input type="text" name="ftitle" value="${esc(r.followUp?.title || '')}" placeholder="e.g. Check reply from {{sender_email}}"></div>
+              <div class="field"><label>Due after (days)</label><input type="number" name="fdays" min="0" max="365" value="${r.followUp?.days ?? 1}"></div>
+            </div>
+            <div class="form-actions"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel>Cancel</button><span style="flex:1"></span><button class="btn danger" type="button" data-del="${i}">Delete</button><span class="form-msg" data-msg></span></div>
+          </form>`;
+        }).join('')).join('')}
+        <datalist id="c-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+        <div class="form-actions" style="margin-top:18px"><button class="btn ghost" id="c-reset" ${customised ? '' : 'disabled'}>Reset to the default replies</button></div>`;
+      const persist = async () => { const r = await api('/api/canned', { method: 'PUT', body: { replies } }); replies = r.replies.map((x) => ({ ...x })); customised = true; cannedCache = null; };
+      $('#c-add', body).onclick = () => { replies.push({ id: '', category: 'Other', title: 'New reply', body: 'Hi {{first_name}},\n\n[Your reply]\n\nBest wishes,\n{{my_name}}\n{{business}}', keywords: [], followUp: null }); open = replies.length - 1; render(); };
+      $$('[data-edit]', body).forEach((b) => (b.onclick = () => { open = Number(b.dataset.edit); render(); }));
+      $$('[data-cancel]', body).forEach((b) => (b.onclick = () => { if (!replies[open]?.id) replies.splice(open, 1); open = null; render(); }));
+      $$('[data-del]', body).forEach((b) => (b.onclick = async () => {
+        const i = Number(b.dataset.del);
+        if (!confirm(`Delete “${replies[i].title}”?`)) return;
+        const keep = replies.slice(); replies.splice(i, 1); open = null;
+        try { await persist(); toast('Canned reply deleted'); } catch (e) { replies = keep; toast(e.message); }
+        render();
+      }));
+      $$('[data-form]', body).forEach((f) => (f.onsubmit = async (e) => {
+        e.preventDefault();
+        const i = Number(f.dataset.form), fd = new FormData(f), keep = replies.map((x) => ({ ...x }));
+        replies[i] = { ...replies[i], title: fd.get('title'), category: fd.get('category'), body: fd.get('body'), keywords: String(fd.get('keywords')).split(','), followUp: String(fd.get('ftitle')).trim() ? { title: fd.get('ftitle'), days: Number(fd.get('fdays')) } : null };
+        try { await persist(); open = null; toast('Canned reply saved'); render(); }
+        catch (err) { replies = keep; const msg = f.querySelector('[data-msg]'); msg.className = 'form-msg error-msg'; msg.textContent = err.message; }
+      }));
+      $('#c-reset', body).onclick = async () => {
+        if (!confirm('Replace all canned replies with the defaults? Your edits will be lost.')) return;
+        const r = await api('/api/canned/reset', { body: {} }); replies = r.replies.map((x) => ({ ...x })); customised = false; cannedCache = null; open = null; toast('Default replies restored'); render();
+      };
+    };
+    render();
   }
 
   async function drawNotifications(body) {
