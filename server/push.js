@@ -31,23 +31,29 @@ function vapid() {
 
 // ---------------------------------------------------------------- badge
 /**
- * Badge = unread emails + new subscribers since the app was last opened + overdue tasks.
+ * Badge = unread emails + new sign-ups since the app was last opened + overdue tasks.
  * Only live sources count (never demo data).
  */
+// New sign-ups are counted from parent accounts (one per family that registers),
+// so a trial converting to paid doesn't look like someone new. Falls back to
+// paid + trial if the stats don't include account counts.
+const signupCount = (snap) => snap?.sources?.stats?.state === 'live' ? (snap.accounts?.parents ?? snap.subscribers?.total ?? null) : null;
+
 export function badgeParts(snap) {
   const p = pushState();
   const emails = snap?.sources?.email?.state === 'live' ? (snap.inbox?.unread || 0) : 0;
-  const total = snap?.sources?.stats?.state === 'live' ? snap.subscribers?.total : null;
-  if (total != null && p.seen.subscribers == null) { p.seen.subscribers = total; save(); } // first live read sets the baseline
-  const subscribers = total != null ? Math.max(0, total - (p.seen.subscribers ?? total)) : 0;
+  const total = signupCount(snap);
+  if (total != null && p.seen.signups == null) { p.seen.signups = total; save(); } // first live read sets the baseline
+  const subscribers = total != null ? Math.max(0, total - (p.seen.signups ?? total)) : 0;
   const tasks = snap?.tasks?.red || 0;
   return { emails, subscribers, tasks, total: emails + subscribers + tasks };
 }
 
-/** Opening the app counts as having seen the new subscribers. */
+/** Opening the app counts as having seen the new sign-ups. */
 export function markSeen(snap) {
   const p = pushState();
-  if (snap?.sources?.stats?.state === 'live' && snap.subscribers?.total != null) { p.seen.subscribers = snap.subscribers.total; save(); }
+  const total = signupCount(snap);
+  if (total != null) { p.seen.signups = total; save(); }
 }
 
 // ---------------------------------------------------------------- sending
@@ -118,7 +124,8 @@ export async function checkForNotifications(snap, overdue = []) {
     maxUid: snap.inbox?.maxUid ?? null,
     uidValidity: snap.inbox?.uidValidity ?? null,
     statsLive: snap.sources?.stats?.state === 'live',
-    subs: snap.subscribers?.total ?? null,
+    signups: signupCount(snap),
+    paid: snap.subscribers?.paid ?? null,
     trials: snap.subscribers?.trialing ?? null,
     down: new Set((snap.uptime?.checks || []).filter((c) => c.up === false).map((c) => c.url)),
     upKnown: new Set((snap.uptime?.checks || []).filter((c) => c.up != null).map((c) => c.url)),
@@ -155,9 +162,20 @@ export async function checkForNotifications(snap, overdue = []) {
         fire('email', { title: fresh.length === 1 ? `Email from ${m.from?.name || m.from?.address || 'someone'}` : `${fresh.length} new emails`, body: fresh.length === 1 ? m.subject : `${cur.unread ?? fresh.length} unread`, url: `/#inbox/${m.uid}`, tag: 'email' });
       }
     }
-    if (prefs.subscribers && cur.statsLive && before.statsLive && cur.subs != null && before.subs != null && cur.subs > before.subs) {
-      const n = cur.subs - before.subs, t = (cur.trials ?? 0) - (before.trials ?? 0);
-      fire('subscribers', { title: n === 1 ? 'New subscriber' : `${n} new subscribers`, body: `Now ${cur.subs} subscribers${t > 0 ? ` (${t} new on trial)` : ''}`, url: '/', tag: 'subscribers' });
+    if (prefs.subscribers && cur.statsLive && before.statsLive) {
+      const d = (k) => (cur[k] != null && before[k] != null ? cur[k] - before[k] : 0);
+      const joined = Math.max(0, d('signups')), paidUp = Math.max(0, d('paid')), trialsDown = Math.max(0, -d('trials'));
+      // New registrations: someone created an account.
+      if (joined > 0) {
+        const trialsUp = Math.max(0, d('trials'));
+        fire('subscribers', { title: joined === 1 ? 'New sign-up' : `${joined} new sign-ups`, body: `Now ${cur.signups} families${trialsUp ? ` · ${trialsUp} started a trial` : ''}`, url: '/', tag: 'subscribers', always: true });
+      }
+      // Trials that became paid (paid up, trials down by the same people).
+      const converted = Math.min(paidUp, trialsDown);
+      if (converted > 0) fire('conversions', { title: converted === 1 ? 'Trial converted 🎉' : `${converted} trials converted 🎉`, body: `Now ${cur.paid} paying · ${cur.trials ?? 0} on trial`, url: '/', tag: 'conversions', always: true });
+      // Paid up with no matching trial or new account: an existing free account upgraded.
+      const upgraded = Math.max(0, paidUp - converted - joined);
+      if (upgraded > 0) fire('conversions', { title: upgraded === 1 ? 'Upgraded to paid' : `${upgraded} upgraded to paid`, body: `Now ${cur.paid} paying`, url: '/', tag: 'upgrades', always: true });
     }
     if (prefs.uptime) {
       const wentDown = [...cur.down].filter((u) => !before.down.has(u) && before.upKnown.has(u));
@@ -218,7 +236,7 @@ export function pushRouter(getSnapshot) {
   });
   r.post('/test', async (req, res) => {
     const badge = badgeParts(getSnapshot());
-    const r2 = await sendToAll({ type: 'test', title: 'Tutorise HQ', body: `Notifications are working. Badge: ${badge.total} (${badge.emails} email, ${badge.subscribers} new subscribers, ${badge.tasks} overdue tasks).`, url: '/#settings/notifications', tag: 'test', badge: badge.total });
+    const r2 = await sendToAll({ type: 'test', title: 'Tutorise HQ', body: `Notifications are working. Badge: ${badge.total} (${badge.emails} email, ${badge.subscribers} new sign-ups, ${badge.tasks} overdue tasks).`, url: '/#settings/notifications', tag: 'test', badge: badge.total });
     if (!r2.sent) return res.status(400).json({ error: r2.failed ? `Apple/Google refused it: ${r2.results?.find((x) => !x.ok)?.status || ''} ${r2.results?.find((x) => !x.ok)?.error || ''}`.trim() : 'No devices are set up for notifications yet.' });
     res.json({ ok: true, ...r2 });
   });

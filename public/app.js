@@ -1470,12 +1470,12 @@ function renderSettings(el) {
     else if (!pushSupported()) blocker = 'This browser doesn’t support push notifications. On iPhone you need iOS 16.4 or later and the dashboard added to the Home Screen.';
     else if (perm === 'denied') blocker = isIOS() ? 'Notifications are blocked for this app. On iPhone: Settings → Notifications → Tutorise HQ → Allow Notifications.' : 'Notifications are blocked for this site in your browser’s settings. Allow them for this address, then reload.';
     const b = cfg.badge || {};
-    const labels = { email: 'New emails', subscribers: 'New subscribers and trials', tasks: 'Tasks becoming overdue', uptime: 'A site going down or coming back' };
+    const labels = { email: 'New emails', subscribers: 'New sign-ups and trials converting to paid', tasks: 'Tasks becoming overdue', uptime: 'A site going down or coming back' };
     body.innerHTML = `<div class="card-head"><h3 style="font-size:17px">Notifications</h3></div>
-      <p class="section-desc">Push notifications and an app-icon badge on your phone. The badge shows <b>unread emails + new subscribers since you last opened the app + overdue tasks</b>. iPhone needs iOS 16.4+ and the dashboard added to the Home Screen.</p>
+      <p class="section-desc">Push notifications and an app-icon badge on your phone. The badge shows <b>unread emails + new sign-ups since you last opened the app + overdue tasks</b>. iPhone needs iOS 16.4+ and the dashboard added to the Home Screen.</p>
       <div class="notif-status">
         <div><div class="k">This device</div><div class="v">${thisDevice ? '<span class="status good">Notifications on</span>' : blocker ? '<span class="status neutral">Not available yet</span>' : '<span class="status neutral">Off</span>'}</div></div>
-        <div><div class="k">Badge right now</div><div class="v"><b>${b.total ?? 0}</b> <span class="muted">= ${b.emails ?? 0} email · ${b.subscribers ?? 0} new subscribers · ${b.tasks ?? 0} overdue</span></div></div>
+        <div><div class="k">Badge right now</div><div class="v"><b>${b.total ?? 0}</b> <span class="muted">= ${b.emails ?? 0} email · ${b.subscribers ?? 0} new sign-ups · ${b.tasks ?? 0} overdue</span></div></div>
       </div>
       ${blocker ? `<div class="banner" style="margin:14px 0">${esc(blocker)}</div>` : ''}
       <div class="form-actions" style="margin:14px 0 22px">
