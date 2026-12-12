@@ -37,7 +37,7 @@ export function normalizeStats(raw = {}) {
   };
   if (Object.keys(a).length) out.active = { live: opt(a.live), liveStudents: opt(a.liveStudents), liveParents: opt(a.liveParents), todayStudents: opt(a.todayStudents ?? a.studentsToday), todayParents: opt(a.todayParents ?? a.parentsToday), today: opt(a.today ?? a.daily), week: opt(a.week ?? a.weekly), month: opt(a.month ?? a.monthly), history: hist(a.history) };
   if (Object.keys(u).length) out.usage = { sessionsToday: opt(u.sessionsToday), minutesToday: opt(u.minutesToday), avgSessionMinutes: opt(u.avgSessionMinutes), history: hist(u.history), byHour: Array.isArray(u.byHour) ? u.byHour.map((x) => num(typeof x === 'object' ? x.value : x)) : undefined };
-  if (Object.keys(r).length) out.revenue = { currency: r.currency || undefined, mrr: opt(r.mrr), mrrGross: opt(r.mrrGross ?? r.mrrBeforeDiscounts), discountedSubscribers: opt(r.discountedSubscribers), today: opt(r.today), month: opt(r.month), history: hist(r.history) };
+  if (Object.keys(r).length) out.revenue = { currency: r.currency || undefined, mrr: opt(r.mrr), mrrSource: r.mrr != null ? 'Tutorise' : undefined, mrrGross: opt(r.mrrGross ?? r.mrrBeforeDiscounts), discountedSubscribers: opt(r.discountedSubscribers), today: opt(r.today), month: opt(r.month), history: hist(r.history) };
   if (Object.keys(ai).length) {
     const pairs = (xs, k2) => (xs || []).map((x) => ({ name: String(x.name ?? x[k2] ?? 'Other'), value: num(x.value ?? x.count) }));
     // byType may be an array of {name|type, value|count, today?, history?, description?} or a {type: count} map.

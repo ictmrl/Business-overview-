@@ -5,7 +5,9 @@ async function list(key, path, params = {}, max = 1000) {
   const out = [];
   let starting_after;
   while (out.length < max) {
-    const qs = new URLSearchParams({ limit: '100', ...params, ...(starting_after ? { starting_after } : {}) });
+    const { expand, ...rest } = params;
+    const qs = new URLSearchParams({ limit: '100', ...rest, ...(starting_after ? { starting_after } : {}) });
+    for (const e of expand || []) qs.append('expand[]', e);
     const res = await fetch(`${API}/${path}?${qs}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) });
     const json = await res.json();
     if (!res.ok) throw new Error('Stripe: ' + (json.error?.message || res.status));
@@ -43,19 +45,9 @@ async function getCoupon(key, c) {
   couponCache.set(c, coupon);
   return coupon;
 }
-async function discountObjects(key, list) {
-  const out = [];
-  for (const d of list || []) {
-    if (!d) continue;
-    if (typeof d === 'string') {
-      const res = await fetch(`${API}/discounts/${encodeURIComponent(d)}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
-      if (res?.ok) out.push(await res.json());
-      continue;
-    }
-    out.push(d);
-  }
-  return out;
-}
+// Discounts arrive expanded (see the list call). Stripe has no endpoint to fetch a
+// single discount by ID, so an unexpanded one is skipped.
+const discountObjects = (list) => (list || []).filter((d) => d && typeof d === 'object');
 // Is this discount still going to reduce future invoices?
 const discountLive = (d, coupon) => {
   if (!coupon) return false; // (valid:false only stops new redemptions; existing discounts still apply)
@@ -76,7 +68,7 @@ async function netMonthly(key, sub) {
   const items = sub.items.data.map((it) => ({ it, gross: monthly(it.price, it.quantity), net: monthly(it.price, it.quantity) }));
   // Item-level discounts first.
   for (const row of items) {
-    for (const d of await discountObjects(key, row.it.discounts)) {
+    for (const d of discountObjects(row.it.discounts)) {
       const coupon = await getCoupon(key, d.coupon || d.source?.coupon);
       if (!discountLive(d, coupon)) continue;
       if (coupon.percent_off) row.net *= 1 - coupon.percent_off / 100;
@@ -84,7 +76,9 @@ async function netMonthly(key, sub) {
     }
   }
   // Then subscription-level discounts across the eligible items.
-  const subDiscounts = await discountObjects(key, sub.discounts?.length ? sub.discounts : sub.discount ? [sub.discount] : []);
+  // A customer-wide discount applies when the subscription has none of its own.
+  let subDiscounts = discountObjects(sub.discounts?.length ? sub.discounts : sub.discount ? [sub.discount] : []);
+  if (!subDiscounts.length && typeof sub.customer === 'object' && sub.customer?.discount) subDiscounts = [sub.customer.discount];
   for (const d of subDiscounts) {
     const coupon = await getCoupon(key, d.coupon || d.source?.coupon);
     if (!discountLive(d, coupon)) continue;
@@ -110,7 +104,7 @@ export async function fetchStripe(cfg) {
   const key = cfg.secretKey;
   const since = Math.floor((Date.now() - 30 * 86_400_000) / 1000);
   const [subs, trials, charges] = await Promise.all([
-    list(key, 'subscriptions', { status: 'active', 'expand[]': 'data.discounts' }, 5000),
+    list(key, 'subscriptions', { status: 'active', expand: ['data.discounts', 'data.items.data.discounts', 'data.customer'] }, 5000),
     list(key, 'subscriptions', { status: 'trialing' }, 5000),
     list(key, 'charges', { 'created[gte]': String(since) }, 5000),
   ]);
@@ -135,6 +129,7 @@ export async function fetchStripe(cfg) {
     currency: (currency || 'gbp').toUpperCase(),
     mrr: Math.round(mrr) / 100,
     mrrGross: Math.round(mrrGross) / 100,
+    mrrSource: 'Stripe',
     discountedSubscribers,
     today: history.at(-1).value,
     month: Math.round(history.filter((h) => h.date.startsWith(monthKey)).reduce((a, b) => a + b.value, 0) * 100) / 100,

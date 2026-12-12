@@ -577,7 +577,8 @@ function renderOverview(el) {
         const rv = snap.revenue;
         const disc = rv && rv.mrrGross != null && rv.mrr != null && rv.mrrGross - rv.mrr >= 0.5
           ? ` · <span title="MRR before discounts: ${money(rv.mrrGross, cur)}">after ${money(rv.mrrGross - rv.mrr, cur)} discounts${rv.discountedSubscribers ? ` (${int(rv.discountedSubscribers)})` : ''}</span>` : '';
-        $('#h-mrr-m', el).innerHTML = rv ? `<span>${money(rv.month, cur)} this month</span>${disc}` : '';
+        const src = rv?.mrrSource ? ` · <span title="Where the MRR figure comes from">via ${rv.mrrSource === "Stripe" ? "Stripe" : "Tutorise"}</span>` : '';
+        $('#h-mrr-m', el).innerHTML = rv ? `<span>${money(rv.month, cur)} this month</span>${disc}${src}` : '';
       }
       sparkline($('#h-mrr-s', el), (snap.revenue?.history || []).map((d) => d.value), { color: 'var(--series-7)', animate: isInit });
       drawCosts(snap);
