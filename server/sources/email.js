@@ -35,7 +35,7 @@ export function composeReply(cfg, bodyText, original) {
       ].filter(Boolean).join('&nbsp;&nbsp;&middot;&nbsp;&nbsp;')}</td></tr>
     </table>`;
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="margin:0;padding:0"><div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#111111">
+<body style="margin:0;padding:0"><div style="padding:14px 18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#111111">
 ${paras}${sigHtml}
 <div style="margin-top:26px;font-size:13px;color:#666666">On ${escHtml(when)}, ${escHtml(who)} wrote:</div>
 <blockquote style="margin:8px 0 0;padding:0 0 0 12px;border-left:3px solid #dddddd;color:#555555;font-size:14px">${escHtml(origText).replace(/\n/g, '<br>')}</blockquote>
