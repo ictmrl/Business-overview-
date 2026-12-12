@@ -62,9 +62,7 @@ arrays are daily, oldest first, ideally the last 30 days.
   },
   "revenue": {              // ignored if Stripe is connected
     "currency": "GBP",
-    "mrr": 14638,            // actual MRR, after active discounts/coupons
-    "mrrGross": 16210,       // optional: MRR before discounts
-    "discountedSubscribers": 42, // optional
+    "mrr": 14638,
     "today": 242,
     "month": 3644,
     "history": [{ "date": "2026-10-14", "value": 410.5 }]

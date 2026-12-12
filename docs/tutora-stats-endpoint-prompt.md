@@ -65,10 +65,7 @@ for the last 30 days, with dates as "YYYY-MM-DD".
   },
   "revenue": {
     "currency": "GBP",
-    "mrr": 0,                // monthly recurring revenue in pounds (not pence), AFTER active
-                             // discounts/coupons (e.g. a half-price offer counts as half)
-    "mrrGross": 0,           // optional: the same figure before discounts
-    "discountedSubscribers": 0, // optional: active subscriptions with a live discount
+    "mrr": 0,                // monthly recurring revenue in pounds (not pence)
     "today": 0,
     "month": 0,
     "history": [{ "date": "2026-10-15", "value": 0 }]
