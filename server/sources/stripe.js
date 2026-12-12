@@ -1,5 +1,5 @@
 // Optional: revenue straight from Stripe (overrides revenue from the stats source).
-const API = 'https://api.stripe.com/v1';
+const API = process.env.STRIPE_API_BASE || 'https://api.stripe.com/v1';
 
 async function list(key, path, params = {}, max = 1000) {
   const out = [];
@@ -27,6 +27,81 @@ const monthly = (price, qty) => {
   }
 };
 
+// Discounts. Stripe lists the price before discounts on each item, so MRR from
+// unit_amount alone overstates revenue for anyone on a coupon (e.g. half price).
+// A discount sits on the subscription (`discounts`, or the legacy `discount`)
+// or on an item (`items.data[].discounts`). Its coupon is `coupon` on older API
+// versions and `source.coupon` on newer ones, and may be an ID or an object.
+const couponCache = new Map();
+async function getCoupon(key, c) {
+  if (!c) return null;
+  if (typeof c === 'object') return c;
+  if (couponCache.has(c)) return couponCache.get(c);
+  const res = await fetch(`${API}/coupons/${encodeURIComponent(c)}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) });
+  const json = await res.json().catch(() => ({}));
+  const coupon = res.ok ? json : null;
+  couponCache.set(c, coupon);
+  return coupon;
+}
+async function discountObjects(key, list) {
+  const out = [];
+  for (const d of list || []) {
+    if (!d) continue;
+    if (typeof d === 'string') {
+      const res = await fetch(`${API}/discounts/${encodeURIComponent(d)}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+      if (res?.ok) out.push(await res.json());
+      continue;
+    }
+    out.push(d);
+  }
+  return out;
+}
+// Is this discount still going to reduce future invoices?
+const discountLive = (d, coupon) => {
+  if (!coupon) return false; // (valid:false only stops new redemptions; existing discounts still apply)
+  if (coupon.duration === 'once') return false; // applied to one invoice only
+  if (d?.end && d.end * 1000 <= Date.now()) return false;
+  return true;
+};
+const appliesTo = (coupon, item) => {
+  const prods = coupon.applies_to?.products;
+  if (!prods?.length) return true;
+  const p = typeof item.price.product === 'string' ? item.price.product : item.price.product?.id;
+  return prods.includes(p);
+};
+// Monthly multiplier for a once-per-period amount_off, using the subscription's interval.
+const perMonth = (price) => monthly({ ...price, unit_amount: 1 }, 1);
+
+async function netMonthly(key, sub) {
+  const items = sub.items.data.map((it) => ({ it, gross: monthly(it.price, it.quantity), net: monthly(it.price, it.quantity) }));
+  // Item-level discounts first.
+  for (const row of items) {
+    for (const d of await discountObjects(key, row.it.discounts)) {
+      const coupon = await getCoupon(key, d.coupon || d.source?.coupon);
+      if (!discountLive(d, coupon)) continue;
+      if (coupon.percent_off) row.net *= 1 - coupon.percent_off / 100;
+      else if (coupon.amount_off) row.net = Math.max(0, row.net - coupon.amount_off * perMonth(row.it.price));
+    }
+  }
+  // Then subscription-level discounts across the eligible items.
+  const subDiscounts = await discountObjects(key, sub.discounts?.length ? sub.discounts : sub.discount ? [sub.discount] : []);
+  for (const d of subDiscounts) {
+    const coupon = await getCoupon(key, d.coupon || d.source?.coupon);
+    if (!discountLive(d, coupon)) continue;
+    const eligible = items.filter((r) => appliesTo(coupon, r.it));
+    if (coupon.percent_off) for (const r of eligible) r.net *= 1 - coupon.percent_off / 100;
+    else if (coupon.amount_off && eligible.length) {
+      let off = coupon.amount_off * perMonth(eligible[0].it.price);
+      for (const r of eligible) { const take = Math.min(r.net, off); r.net -= take; off -= take; }
+    }
+  }
+  return {
+    gross: items.reduce((a, r) => a + r.gross, 0),
+    net: items.reduce((a, r) => a + r.net, 0),
+    discounted: items.some((r) => r.net < r.gross - 0.5),
+  };
+}
+
 let cache = { at: 0, data: null };
 
 export async function fetchStripe(cfg) {
@@ -35,12 +110,17 @@ export async function fetchStripe(cfg) {
   const key = cfg.secretKey;
   const since = Math.floor((Date.now() - 30 * 86_400_000) / 1000);
   const [subs, trials, charges] = await Promise.all([
-    list(key, 'subscriptions', { status: 'active' }, 5000),
+    list(key, 'subscriptions', { status: 'active', 'expand[]': 'data.discounts' }, 5000),
     list(key, 'subscriptions', { status: 'trialing' }, 5000),
     list(key, 'charges', { 'created[gte]': String(since) }, 5000),
   ]);
-  let mrr = 0, currency;
-  for (const s of subs) for (const it of s.items.data) { mrr += monthly(it.price, it.quantity); currency ||= it.price.currency; }
+  let mrr = 0, mrrGross = 0, discountedSubscribers = 0, currency;
+  for (const s of subs) {
+    const m = await netMonthly(key, s);
+    mrr += m.net; mrrGross += m.gross;
+    if (m.discounted) discountedSubscribers++;
+    for (const it of s.items.data) currency ||= it.price.currency;
+  }
   const byDay = {};
   for (let i = 29; i >= 0; i--) byDay[new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)] = 0;
   for (const c of charges) {
@@ -54,6 +134,8 @@ export async function fetchStripe(cfg) {
   const data = {
     currency: (currency || 'gbp').toUpperCase(),
     mrr: Math.round(mrr) / 100,
+    mrrGross: Math.round(mrrGross) / 100,
+    discountedSubscribers,
     today: history.at(-1).value,
     month: Math.round(history.filter((h) => h.date.startsWith(monthKey)).reduce((a, b) => a + b.value, 0) * 100) / 100,
     history,

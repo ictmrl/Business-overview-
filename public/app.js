@@ -573,7 +573,12 @@ function renderOverview(el) {
       $('#h-act-m', el).innerHTML = deltaHtml(delta(snap.active?.history?.slice(0, -1))) + (snap.active?.live != null ? `<span>${delta(snap.active?.history?.slice(0, -1)) != null ? '· ' : ''}${int(snap.active.live)} online now${act.liveStudents != null || act.liveParents != null ? ` (${[act.liveStudents != null && `${int(act.liveStudents)} student${act.liveStudents === 1 ? '' : 's'}`, act.liveParents != null && `${int(act.liveParents)} parent${act.liveParents === 1 ? '' : 's'}`].filter(Boolean).join(', ')})` : ''}</span>` : '');
       sparkline($('#h-act-s', el), (snap.active?.history || []).map((d) => d.value), { color: 'var(--series-3)', animate: isInit });
       countUp($('#h-mrr', el), snap.revenue?.mrr, (n) => money(n, cur));
-      $('#h-mrr-m', el).innerHTML = snap.revenue ? `<span>${money(snap.revenue.month, cur)} this month</span>` : '';
+      {
+        const rv = snap.revenue;
+        const disc = rv && rv.mrrGross != null && rv.mrr != null && rv.mrrGross - rv.mrr >= 0.5
+          ? ` · <span title="MRR before discounts: ${money(rv.mrrGross, cur)}">after ${money(rv.mrrGross - rv.mrr, cur)} discounts${rv.discountedSubscribers ? ` (${int(rv.discountedSubscribers)})` : ''}</span>` : '';
+        $('#h-mrr-m', el).innerHTML = rv ? `<span>${money(rv.month, cur)} this month</span>${disc}` : '';
+      }
       sparkline($('#h-mrr-s', el), (snap.revenue?.history || []).map((d) => d.value), { color: 'var(--series-7)', animate: isInit });
       drawCosts(snap);
 
