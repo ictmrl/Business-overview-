@@ -101,6 +101,7 @@ export const DEFAULT_SETTINGS = {
     imapHost: '', imapPort: 993, imapSecure: true, imapUser: '', imapPassword: '', mailbox: 'INBOX',
     smtpHost: '', smtpPort: 465, smtpSecure: true, smtpUser: '', smtpPassword: '',
     fromName: 'Tutorise', fromAddress: '', fetchCount: 30,
+    signatureEnabled: true, signatureEmail: 'hello@tutorise.uk', signatureWebsite: 'tutorise.uk',
   },
 };
 

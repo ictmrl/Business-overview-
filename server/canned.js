@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { getState, save } from './store.js';
 
-const SIGN_OFF = 'Best wishes,\n{{my_name}}\n{{business}}';
+const SIGN_OFF = 'Best wishes,\n{{my_name}}'; // the email signature adds the Tutorise logo and contact line
 
 export const DEFAULT_CANNED = [
   {

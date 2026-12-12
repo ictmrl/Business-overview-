@@ -5,6 +5,44 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Email signature: the Tutorise logo (attached inline, so it shows without
+// "load images") and a contact line. Settings → Email can turn it off or
+// change the address and website.
+export const SIGNATURE_LOGO = path.join(path.dirname(fileURLToPath(import.meta.url)), '../assets/signature-logo.png');
+const LOGO_CID = 'tutorise-signature-logo@tutorise.uk';
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const siteUrl = (w) => (/^https?:\/\//i.test(w) ? w : `https://${w}`);
+const siteLabel = (w) => String(w).replace(/^https?:\/\//i, '').replace(/\/$/, '');
+
+/** Build the reply's text and HTML versions (and the inline logo) from what you wrote. */
+export function composeReply(cfg, bodyText, original) {
+  const sig = cfg.signatureEnabled !== false && (cfg.signatureEmail || cfg.signatureWebsite);
+  const sigParts = [cfg.signatureEmail, cfg.signatureWebsite && siteLabel(cfg.signatureWebsite)].filter(Boolean);
+  const when = new Date(original.date).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const who = original.from.name || original.from.address;
+  const origText = original.text || '';
+  const text = `${bodyText}${sig ? `\n\n--\n${sigParts.join(' · ')}` : ''}\n\nOn ${when}, ${who} wrote:\n${origText.split('\n').map((l) => '> ' + l).join('\n')}`;
+  const paras = String(bodyText).trim().split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const sigHtml = !sig ? '' : `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;border-collapse:collapse">
+      <tr><td style="padding:0"><img src="cid:${LOGO_CID}" width="185" height="55" alt="Tutorise" style="display:block;border:0;outline:none;width:185px;height:55px"></td></tr>
+      <tr><td style="padding:10px 0 0;font-size:14px;line-height:1.4;color:#4b4f58">${[
+        cfg.signatureEmail ? `<a href="mailto:${escHtml(cfg.signatureEmail)}" style="color:#4b4f58;text-decoration:none">${escHtml(cfg.signatureEmail)}</a>` : '',
+        cfg.signatureWebsite ? `<a href="${escHtml(siteUrl(cfg.signatureWebsite))}" style="color:#4038c1;text-decoration:none">${escHtml(siteLabel(cfg.signatureWebsite))}</a>` : '',
+      ].filter(Boolean).join('&nbsp;&nbsp;&middot;&nbsp;&nbsp;')}</td></tr>
+    </table>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0"><div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#111111">
+${paras}${sigHtml}
+<div style="margin-top:26px;font-size:13px;color:#666666">On ${escHtml(when)}, ${escHtml(who)} wrote:</div>
+<blockquote style="margin:8px 0 0;padding:0 0 0 12px;border-left:3px solid #dddddd;color:#555555;font-size:14px">${escHtml(origText).replace(/\n/g, '<br>')}</blockquote>
+</div></body></html>`;
+  const attachments = sig ? [{ filename: 'tutorise-logo.png', path: SIGNATURE_LOGO, cid: LOGO_CID, contentDisposition: 'inline', contentType: 'image/png' }] : [];
+  return { text, html, attachments };
+}
 
 export const emailConfigured = (cfg) => !!(cfg.imapHost && cfg.imapUser && cfg.imapPassword);
 export const smtpConfigured = (cfg) => !!(cfg.smtpHost && (cfg.smtpUser || cfg.imapUser) && (cfg.smtpPassword || cfg.imapPassword));
@@ -154,11 +192,11 @@ export async function sendReply(cfg, uid, body) {
   const original = await getMessage(cfg, uid);
   const refs = [].concat(original.references || [], original.messageId || []).filter(Boolean);
   const subject = /^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`;
-  const quoted = original.text.split('\n').map((l) => '> ' + l).join('\n');
   const from = { name: cfg.fromName || '', address: cfg.fromAddress || cfg.smtpUser || cfg.imapUser };
+  const { text, html, attachments } = composeReply(cfg, body.text, original);
   const mail = {
     from, to: body.to || original.from.address, cc: body.cc || undefined, subject,
-    text: `${body.text}\n\nOn ${new Date(original.date).toLocaleString('en-GB')}, ${original.from.name || original.from.address} wrote:\n${quoted}`,
+    text, html, attachments,
     inReplyTo: original.messageId, references: refs,
   };
   const transport = nodemailer.createTransport({

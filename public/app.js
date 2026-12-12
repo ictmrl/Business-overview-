@@ -1126,6 +1126,7 @@ function renderInbox(el) {
           <div style="display:flex;align-items:center;gap:8px;font-size:13px" class="muted">${I.reply.replace('<svg', '<svg width="16" height="16"')} Reply to <b style="color:var(--text)">${esc(m.from.address)}</b>${m.answered ? ' · <span class="status good">Replied</span>' : ''}</div>
           <div class="canned-bar"><select id="m-canned" aria-label="Insert a canned reply"><option value="">Canned reply…</option></select><span class="canned-suggest" id="m-suggest"></span></div>
           <textarea class="prose" id="m-text" placeholder="Write your reply…  (⌘↩ to send)" required></textarea>
+          <div class="sig-preview" id="m-sig" hidden></div>
           <label class="check canned-follow" id="m-follow-wrap" hidden><input type="checkbox" id="m-follow" checked> <span id="m-follow-label"></span></label>
           <div class="actions"><button class="btn primary" id="m-send">${I.send} Send reply</button><span class="muted" style="font-size:12.5px" id="m-hint">Sent via SMTP and saved to your Sent folder</span></div>
         </form>`;
@@ -1178,6 +1179,12 @@ function renderInbox(el) {
         $('#m-suggest', card).innerHTML = sug.length ? 'Suggested: ' + sug.map((r) => `<button type="button" class="tag canned-chip" data-canned="${esc(r.id)}">${esc(r.category)}</button>`).join(' ') : '';
         $$('[data-canned]', card).forEach((b) => (b.onclick = () => insertCanned(replies.find((x) => x.id === b.dataset.canned))));
       }).catch(() => { $('#m-canned', card)?.remove(); });
+      api('/api/email/signature').then((sg) => {
+        const box = $('#m-sig', card);
+        if (!box || !sg.enabled || (!sg.email && !sg.website)) return;
+        box.innerHTML = `<span class="muted">Signature added when sent</span><img src="/api/email/signature-logo.png" alt="Tutorise" width="111" height="33"><span>${esc([sg.email, sg.website].filter(Boolean).join(' · '))}</span>`;
+        box.hidden = false;
+      }).catch(() => {});
       ta.addEventListener('input', () => { $('#m-hint', card).textContent = UNFILLED.test(ta.value) ? 'Fill in or delete the [bracketed] parts before sending.' : 'Sent via SMTP and saved to your Sent folder'; });
 
       $('#m-reply', card).onsubmit = async (e) => {
@@ -1266,6 +1273,9 @@ const SECTIONS = {
       { k: 'smtpUser', label: 'SMTP username', hint: 'Blank = same as IMAP' },
       { k: 'smtpPassword', label: 'SMTP password', secret: true, hint: 'Blank = same as IMAP' },
       { k: 'smtpSecure', label: 'Use TLS (port 465). Untick for 587.', type: 'check', full: true },
+      { k: 'signatureEnabled', label: 'Add the Tutorise signature (logo, email and website) to replies', type: 'check', full: true },
+      { k: 'signatureEmail', label: 'Signature email', hint: 'e.g. hello@tutorise.uk' },
+      { k: 'signatureWebsite', label: 'Signature website', hint: 'e.g. tutorise.uk' },
       { k: 'fromName', label: 'Send as name' },
       { k: 'fromAddress', label: 'Send as address' },
       { k: 'fetchCount', label: 'Messages to show', type: 'number' },
@@ -1415,7 +1425,7 @@ function renderSettings(el) {
         <datalist id="c-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
         <div class="form-actions" style="margin-top:18px"><button class="btn ghost" id="c-reset" ${customised ? '' : 'disabled'}>Reset to the default replies</button></div>`;
       const persist = async () => { const r = await api('/api/canned', { method: 'PUT', body: { replies } }); replies = r.replies.map((x) => ({ ...x })); customised = true; cannedCache = null; };
-      $('#c-add', body).onclick = () => { replies.push({ id: '', category: 'Other', title: 'New reply', body: 'Hi {{first_name}},\n\n[Your reply]\n\nBest wishes,\n{{my_name}}\n{{business}}', keywords: [], followUp: null }); open = replies.length - 1; render(); };
+      $('#c-add', body).onclick = () => { replies.push({ id: '', category: 'Other', title: 'New reply', body: 'Hi {{first_name}},\n\n[Your reply]\n\nBest wishes,\n{{my_name}}', keywords: [], followUp: null }); open = replies.length - 1; render(); };
       $$('[data-edit]', body).forEach((b) => (b.onclick = () => { open = Number(b.dataset.edit); render(); }));
       $$('[data-cancel]', body).forEach((b) => (b.onclick = () => { if (!replies[open]?.id) replies.splice(open, 1); open = null; render(); }));
       $$('[data-del]', body).forEach((b) => (b.onclick = async () => {
