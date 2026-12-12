@@ -587,3 +587,9 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
 #m-reader-card { overflow-y: auto; }
 #m-reader-card .reader { flex: 0 0 auto; overflow: visible; }
 #m-reader-card .composer { flex: 0 0 auto; }
+
+/* Email body: designed emails fill the width and grow to fit; tidy plain-text links */
+.reader .body.is-html { white-space: normal; }
+.reader .body.is-html iframe { display: block; width: 100%; min-height: 120px; border: 0; border-radius: 12px; background: #fff; }
+.mail-link { font-size: .9em; white-space: nowrap; text-decoration: none; padding: 0 2px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mail-link:hover { text-decoration: underline; }

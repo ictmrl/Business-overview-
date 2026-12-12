@@ -723,6 +723,88 @@ function renderAI(el) {
   return { update };
 }
 
+// ------------------------------------------------------------------ Email display
+/**
+ * Plain-text emails, tidied: newsletters' long link addresses ("[https://…]" and
+ * bare URLs) become short tappable "link ↗" labels; runs of blank lines collapse.
+ */
+function linkifyEmailText(text) {
+  const safeUrl = (u) => /^(https?:\/\/|mailto:)/i.test(u) ? u : null;
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
+  const parts = String(text).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n')
+    .split(/(\[(?:https?:\/\/|mailto:)[^\]\s]*\]|<?(?:https?:\/\/)[^\s<>\]]+>?)/gi);
+  return parts.map((p, i) => {
+    if (i % 2 === 0) return esc(p);
+    if (p.startsWith('[') && /\.(png|jpe?g|gif|webp|svg)(\?[^\]]*)?\]$/i.test(p)) return ''; // image placeholders
+    if (p.startsWith('[') && parts[i + 1] === '' && parts[i + 2]) return ''; // "[url]url": keep one link
+    const url = safeUrl(p.replace(/^[[<]|[\]>]$/g, ''));
+    if (!url) return esc(p);
+    const label = /^mailto:/i.test(url) ? url.slice(7) : p.startsWith('[') ? 'link' : host(url);
+    return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow" class="mail-link" title="${esc(url)}">${esc(label)} ↗</a>`;
+  }).join('').replace(/(\s*\n){3,}/g, '\n\n').trim();
+}
+
+/**
+ * Clean a designed (HTML) email before showing it: no scripts, frames, external
+ * stylesheets or fonts, and no remote images, background images or tracking
+ * pixels unless you choose "Show images". Parsing with DOMParser loads and runs
+ * nothing. Returns the document's HTML and how many images were held back.
+ */
+function cleanEmailHtml(html, { images = false } = {}) {
+  const doc = new DOMParser().parseFromString(String(html), 'text/html');
+  doc.querySelectorAll('script,noscript,iframe,frame,frameset,object,embed,applet,link,base,meta[http-equiv],form [type=password]').forEach((n) => n.remove());
+  const remote = (u) => /^\s*(https?:)?\/\//i.test(u || '');
+  const stripUrls = (css) => String(css).replace(/@import[^;]+;?/gi, '').replace(/url\(\s*(['"]?)\s*(https?:)?\/\/[^)]*\)/gi, 'none');
+  let blocked = 0;
+  doc.querySelectorAll('img').forEach((img) => {
+    const src = img.getAttribute('src');
+    img.removeAttribute('srcset');
+    if (remote(src)) {
+      blocked++;
+      if (images && /^\s*https:\/\//i.test(src)) return; // https only, even when allowed
+      img.setAttribute('data-blocked', '');
+      img.removeAttribute('src');
+    }
+  });
+  doc.querySelectorAll('picture source,video,audio,track').forEach((n) => n.remove());
+  doc.querySelectorAll('[background]').forEach((n) => { if (remote(n.getAttribute('background'))) n.removeAttribute('background'); });
+  doc.querySelectorAll('[style]').forEach((n) => n.setAttribute('style', stripUrls(n.getAttribute('style'))));
+  doc.querySelectorAll('style').forEach((st) => { st.textContent = stripUrls(st.textContent); });
+  doc.querySelectorAll('a[href]').forEach((a) => {
+    if (/^\s*javascript:/i.test(a.getAttribute('href'))) a.removeAttribute('href');
+    a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer nofollow');
+  });
+  const head = doc.head || doc.documentElement.insertBefore(doc.createElement('head'), doc.body);
+  // The frame's own policy, as a second line of defence.
+  head.insertAdjacentHTML('afterbegin', `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:${images ? ' https:' : ''}; form-action 'none'">`
+    + '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<style>html,body{margin:0;padding:0}body{padding:12px;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#111;background:#fff;overflow-wrap:anywhere}'
+    + 'img{max-width:100%!important;height:auto!important}img[data-blocked]{display:none!important}table{max-width:100%!important}td,th{word-break:break-word}a{color:#2a78d6}</style>');
+  return { html: '<!doctype html>' + doc.documentElement.outerHTML, blocked };
+}
+
+/** Show a cleaned email in a sandboxed frame that grows to fit (no scrolling inside it). */
+function renderEmailHtml(container, html, opts = {}) {
+  container.classList.add('is-html');
+  container.textContent = '';
+  const { html: clean, blocked } = cleanEmailHtml(html, opts);
+  const f = document.createElement('iframe');
+  // allow-same-origin without allow-scripts: the dashboard can measure the height; nothing in the email can run.
+  f.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+  f.setAttribute('referrerpolicy', 'no-referrer');
+  f.title = 'Email content';
+  f.srcdoc = clean;
+  const fit = () => {
+    try {
+      const d = f.contentDocument;
+      if (d?.documentElement) f.style.height = `${Math.max(120, d.documentElement.scrollHeight, d.body?.scrollHeight || 0) + 4}px`;
+    } catch { f.style.height = '600px'; }
+  };
+  f.addEventListener('load', () => { fit(); setTimeout(fit, 300); setTimeout(fit, 1500); });
+  container.appendChild(f);
+  return { blocked };
+}
+
 // ------------------------------------------------------------------ Canned replies
 let cannedCache = null;
 async function loadCanned(force) {
@@ -1033,10 +1115,11 @@ function renderInbox(el) {
           <h2>${esc(m.subject)}</h2>
           <div class="hdr"><div class="avatar">${esc((m.from.name || m.from.address || '?')[0].toUpperCase())}</div>
             <div class="grow"><div><b>${esc(m.from.name || m.from.address)}</b> <span class="muted">&lt;${esc(m.from.address)}&gt;</span></div><div class="muted" style="font-size:12.5px">to ${esc(m.to?.address || '')} · ${new Date(m.date).toLocaleString('en-GB')}</div></div>
-            ${m.html ? '<button class="btn sm ghost" id="m-html">Show formatted</button>' : ''}
+            ${m.html ? '<button class="btn sm ghost" id="m-html">Show plain text</button>' : ''}
+            ${m.html ? '<button class="btn sm ghost" id="m-images" hidden title="Images are hidden so senders can’t tell you opened the email">Show images</button>' : ''}
             <button class="btn sm" id="m-unread">Mark unread</button>
           </div>
-          <div class="body" id="m-body">${esc(m.text || '(no text content)')}</div>
+          <div class="body" id="m-body"></div>
           ${m.attachments?.length ? `<div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">${m.attachments.map((a) => `<span class="tag">📎 ${esc(a.filename || 'attachment')} · ${compact(a.size)}B</span>`).join('')}</div>` : ''}
         </div>
         <form class="composer" id="m-reply">
@@ -1047,15 +1130,18 @@ function renderInbox(el) {
           <div class="actions"><button class="btn primary" id="m-send">${I.send} Send reply</button><span class="muted" style="font-size:12.5px" id="m-hint">Sent via SMTP and saved to your Sent folder</span></div>
         </form>`;
       $('#m-back', card).onclick = backToList;
-      $('#m-html', card)?.addEventListener('click', (e) => {
-        const body = $('#m-body', card);
-        if (body.querySelector('iframe')) { body.textContent = m.text; e.target.textContent = 'Show formatted'; return; }
-        const f = document.createElement('iframe');
-        f.setAttribute('sandbox', ''); // no scripts, no same-origin, remote images blocked by CSP
-        f.srcdoc = m.html;
-        body.textContent = ''; body.appendChild(f);
-        e.target.textContent = 'Show plain text';
-      });
+      // Emails with a designed (HTML) version show it by default; plain text is one tap away.
+      let imagesOn = false;
+      const showFormatted = () => {
+        const { blocked } = renderEmailHtml($('#m-body', card), m.html, { images: imagesOn });
+        const b = $('#m-html', card); if (b) b.textContent = 'Show plain text';
+        const ib = $('#m-images', card);
+        if (ib) { ib.hidden = !blocked || imagesOn; ib.textContent = `Show images (${blocked})`; }
+      };
+      const showText = () => { const body = $('#m-body', card); body.classList.remove('is-html'); body.innerHTML = linkifyEmailText(m.text || '(no text content)'); const b = $('#m-html', card); if (b) b.textContent = 'Show formatted'; const ib = $('#m-images', card); if (ib) ib.hidden = true; };
+      if (m.html) showFormatted(); else showText();
+      $('#m-html', card)?.addEventListener('click', () => { if ($('#m-body', card).classList.contains('is-html')) showText(); else showFormatted(); });
+      $('#m-images', card)?.addEventListener('click', () => { imagesOn = true; showFormatted(); });
       $('#m-unread', card).onclick = async () => { await api(`/api/email/${uid}/flag`, { body: { flag: 'seen', on: false } }); if (local && local.seen) { local.seen = false; adjustUnread(1); } drawList(); toast('Marked as unread'); };
       const ta = $('#m-text', card);
       ta.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#m-reply', card).requestSubmit(); };

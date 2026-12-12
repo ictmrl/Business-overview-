@@ -74,17 +74,33 @@ export async function listMessages(cfg) {
       flagged: m.flags.has('\\Flagged'),
       messageId: m.envelope.messageId,
     });
-    if (!bodyCache.has(m.uid)) needBody.push(m.uid);
+    if (!bodyCache.has(m.uid)) needBody.push({ uid: m.uid, size: m.size || 0 });
   }
-  // Fetch bodies (for previews) of messages we have not parsed yet.
-  if (needBody.length) {
-    for await (const m of c.fetch(needBody.join(','), { uid: true, source: { maxLength: 256 * 1024 } }, { uid: true })) {
-      try {
-        const p = await simpleParser(m.source);
-        const text = (p.text || '').trim() || htmlToText(p.html || '');
-        bodyCache.set(m.uid, { text, html: p.html || null, preview: text.replace(/\s+/g, ' ').slice(0, 160), references: p.references, messageId: p.messageId });
-      } catch { bodyCache.set(m.uid, { text: '', preview: '' }); }
+  // Fetch bodies (for previews) of messages we have not parsed yet. Whole messages
+  // up to 512 KB (nearly all email); only the start of bigger ones. Some servers
+  // return nothing for partial fetches, so an empty result is retried in full.
+  const parse = async (uid, source) => {
+    try {
+      const p = await simpleParser(source);
+      const text = (p.text || '').trim() || htmlToText(p.html || '');
+      bodyCache.set(uid, { text, html: p.html || null, preview: previewOf(text), references: p.references, messageId: p.messageId });
+    } catch { bodyCache.set(uid, { text: '', preview: '' }); }
+  };
+  const SMALL = 512 * 1024;
+  const small = needBody.filter((x) => x.size <= SMALL).map((x) => x.uid);
+  const big = needBody.filter((x) => x.size > SMALL);
+  const retry = [];
+  if (small.length) {
+    for await (const m of c.fetch(small.join(','), { uid: true, source: true }, { uid: true })) await parse(m.uid, m.source);
+  }
+  if (big.length) {
+    for await (const m of c.fetch(big.map((x) => x.uid).join(','), { uid: true, source: { maxLength: 256 * 1024 } }, { uid: true })) {
+      if (m.source?.length) await parse(m.uid, m.source); else retry.push(m.uid);
     }
+  }
+  const fullOk = retry.filter((uid) => (needBody.find((x) => x.uid === uid)?.size || 0) <= 5 * 1024 * 1024);
+  if (fullOk.length) {
+    for await (const m of c.fetch(fullOk.join(','), { uid: true, source: true }, { uid: true })) await parse(m.uid, m.source);
   }
   for (const m of msgs) m.preview = bodyCache.get(m.uid)?.preview || '';
   msgs.sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -94,6 +110,12 @@ export async function listMessages(cfg) {
   const maxUid = msgs.reduce((m, x) => Math.max(m, x.uid || 0), 0);
   return { messages: msgs, unread, maxUid, uidValidity: String(c.mailbox?.uidValidity ?? '') };
 }
+
+// List preview: drop the link addresses newsletters pad their text with.
+const previewOf = (text) => String(text)
+  .replace(/\[(?:https?:\/\/|mailto:)[^\]]*\]/gi, ' ')
+  .replace(/<?(?:https?:\/\/|www\.)\S+>?/gi, ' ')
+  .replace(/\s+/g, ' ').trim().slice(0, 160);
 
 const htmlToText = (h) => h.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim();
 
