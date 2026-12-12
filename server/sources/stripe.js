@@ -96,6 +96,18 @@ async function netMonthly(key, sub) {
   };
 }
 
+// Customer-wide discounts need the key's Customers (read) permission. If a
+// restricted key lacks it, fall back to subscription and item discounts only.
+let customerReadDenied = false;
+async function activeSubs(key) {
+  const base = ['data.discounts', 'data.items.data.discounts'];
+  if (!customerReadDenied) {
+    try { return await list(key, 'subscriptions', { status: 'active', expand: [...base, 'data.customer'] }, 5000); }
+    catch (e) { if (!/permission|customer_read/i.test(e.message)) throw e; customerReadDenied = true; }
+  }
+  return list(key, 'subscriptions', { status: 'active', expand: base }, 5000);
+}
+
 let cache = { at: 0, data: null };
 
 export async function fetchStripe(cfg) {
@@ -104,7 +116,7 @@ export async function fetchStripe(cfg) {
   const key = cfg.secretKey;
   const since = Math.floor((Date.now() - 30 * 86_400_000) / 1000);
   const [subs, trials, charges] = await Promise.all([
-    list(key, 'subscriptions', { status: 'active', expand: ['data.discounts', 'data.items.data.discounts', 'data.customer'] }, 5000),
+    activeSubs(key),
     list(key, 'subscriptions', { status: 'trialing' }, 5000),
     list(key, 'charges', { 'created[gte]': String(since) }, 5000),
   ]);
@@ -130,6 +142,7 @@ export async function fetchStripe(cfg) {
     mrr: Math.round(mrr) / 100,
     mrrGross: Math.round(mrrGross) / 100,
     mrrSource: 'Stripe',
+    mrrWarning: customerReadDenied ? 'Customer-wide discounts not counted: give the Stripe key Customers (read) permission' : undefined,
     discountedSubscribers,
     today: history.at(-1).value,
     month: Math.round(history.filter((h) => h.date.startsWith(monthKey)).reduce((a, b) => a + b.value, 0) * 100) / 100,
@@ -142,4 +155,4 @@ export async function fetchStripe(cfg) {
   cache = { at: Date.now(), data };
   return data;
 }
-export const resetStripeCache = () => (cache = { at: 0, data: null });
+export const resetStripeCache = () => { cache = { at: 0, data: null }; customerReadDenied = false; };

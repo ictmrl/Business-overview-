@@ -578,7 +578,8 @@ function renderOverview(el) {
         const disc = rv && rv.mrrGross != null && rv.mrr != null && rv.mrrGross - rv.mrr >= 0.5
           ? ` · <span title="MRR before discounts: ${money(rv.mrrGross, cur)}">after ${money(rv.mrrGross - rv.mrr, cur)} discounts${rv.discountedSubscribers ? ` (${int(rv.discountedSubscribers)})` : ''}</span>` : '';
         const src = rv?.mrrSource ? ` · <span title="Where the MRR figure comes from">via ${rv.mrrSource === "Stripe" ? "Stripe" : "Tutorise"}</span>` : '';
-        $('#h-mrr-m', el).innerHTML = rv ? `<span>${money(rv.month, cur)} this month</span>${disc}${src}` : '';
+        const warn = rv?.mrrWarning ? `<div class="mrr-warn">⚠ Customer-wide discounts not counted — add <b>Customers: Read</b> to your Stripe key</div>` : '';
+        $('#h-mrr-m', el).innerHTML = rv ? `<span>${money(rv.month, cur)} this month</span>${disc}${src}${warn}` : '';
       }
       sparkline($('#h-mrr-s', el), (snap.revenue?.history || []).map((d) => d.value), { color: 'var(--series-7)', animate: isInit });
       drawCosts(snap);
