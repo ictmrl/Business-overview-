@@ -339,7 +339,7 @@ api.get('/email', async (req, res) => {
   } catch (e) { res.status(502).json({ error: e.message }); }
 });
 api.get('/email/signature-logo.png', (req, res) => res.sendFile(mail.SIGNATURE_LOGO));
-api.get('/email/signature', (req, res) => { const e = emailCfg(); res.json({ enabled: e.signatureEnabled !== false, email: e.signatureEmail || '', website: e.signatureWebsite || '' }); });
+api.get('/email/signature', (req, res) => { const e = emailCfg(); res.json({ enabled: e.signatureEnabled !== false, email: e.signatureEmail || '', website: e.signatureWebsite || '', signOffName: e.signOffName || 'The Tutorise Team' }); });
 api.get('/email/:uid', async (req, res) => {
   try {
     if (usingDemoMail()) { demoMail.markSeen(req.params.uid); const m = demoMail.get(req.params.uid); return m ? res.json({ ...m, to: { name: 'You', address: 'hello@tutorise.uk' }, attachments: [] }) : res.status(404).json({ error: 'Not found' }); }

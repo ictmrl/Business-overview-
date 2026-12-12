@@ -807,8 +807,12 @@ function renderEmailHtml(container, html, opts = {}) {
 
 // ------------------------------------------------------------------ Canned replies
 let cannedCache = null;
+let signOffName = null; // from Settings → Email, loaded with the canned replies
 async function loadCanned(force) {
-  if (!cannedCache || force) cannedCache = (await api('/api/canned')).replies;
+  if (!cannedCache || force) {
+    const [c, sg] = await Promise.all([api('/api/canned'), api('/api/email/signature').catch(() => ({}))]);
+    cannedCache = c.replies; signOffName = sg.signOffName || 'The Tutorise Team';
+  }
   return cannedCache;
 }
 const longDate = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -826,6 +830,7 @@ function fillCanned(text, m) {
     sender_email: m.from?.address || '',
     subject: m.subject || '',
     my_name: state.auth?.user?.name || '',
+    sign_off_name: signOffName || 'The Tutorise Team',
     business: state.snap?.businessName || 'Tutorise',
     today: longDate(new Date()),
     deadline_1_month: longDate(plusOneMonth()),
@@ -1273,6 +1278,7 @@ const SECTIONS = {
       { k: 'smtpUser', label: 'SMTP username', hint: 'Blank = same as IMAP' },
       { k: 'smtpPassword', label: 'SMTP password', secret: true, hint: 'Blank = same as IMAP' },
       { k: 'smtpSecure', label: 'Use TLS (port 465). Untick for 587.', type: 'check', full: true },
+      { k: 'signOffName', label: 'Sign canned replies as', hint: 'e.g. The Tutorise Team, or your name when sending from your personal address', full: true },
       { k: 'signatureEnabled', label: 'Add the Tutorise signature (logo, email and website) to replies', type: 'check', full: true },
       { k: 'signatureEmail', label: 'Signature email', hint: 'e.g. hello@tutorise.uk' },
       { k: 'signatureWebsite', label: 'Signature website', hint: 'e.g. tutorise.uk' },
@@ -1355,7 +1361,7 @@ function renderSettings(el) {
     $('#s-form', body).onsubmit = async (e) => {
       e.preventDefault();
       msg.className = 'form-msg muted'; msg.textContent = 'Saving…';
-      try { const r = await api(`/api/settings/${section}`, { method: 'PUT', body: collect() }); data.settings = r.settings; draw(); toast('Settings saved'); }
+      try { const r = await api(`/api/settings/${section}`, { method: 'PUT', body: collect() }); data.settings = r.settings; if (section === 'email') cannedCache = null; draw(); toast('Settings saved'); }
       catch (err) { msg.className = 'form-msg error-msg'; msg.textContent = err.message; }
     };
     $('#s-fetchdb', body)?.addEventListener('click', async () => {
@@ -1406,7 +1412,7 @@ function renderSettings(el) {
     const render = () => {
       const cats = [...new Set(replies.map((r) => r.category))];
       body.innerHTML = `<div class="card-head"><h3 style="font-size:17px">Canned replies</h3><div class="right"><button class="btn sm" id="c-add">+ New reply</button></div></div>
-        <p class="section-desc">Ready-made replies for common emails, inserted from the <b>Canned reply</b> menu when you reply in the Inbox. These are filled in automatically: <code>{{first_name}}</code> <code>{{sender_email}}</code> <code>{{subject}}</code> <code>{{my_name}}</code> <code>{{business}}</code> <code>{{today}}</code> <code>{{deadline_1_month}}</code>. Anything in <b>[square brackets]</b> is highlighted for you to complete before sending. Keywords decide which replies are suggested for an email. A follow-up task is added to Tasks when you send (you can untick it).</p>
+        <p class="section-desc">Ready-made replies for common emails, inserted from the <b>Canned reply</b> menu when you reply in the Inbox. These are filled in automatically: <code>{{first_name}}</code> <code>{{sender_email}}</code> <code>{{subject}}</code> <code>{{sign_off_name}}</code> (set in Settings → Email) <code>{{my_name}}</code> <code>{{business}}</code> <code>{{today}}</code> <code>{{deadline_1_month}}</code>. Anything in <b>[square brackets]</b> is highlighted for you to complete before sending. Keywords decide which replies are suggested for an email. A follow-up task is added to Tasks when you send (you can untick it).</p>
         ${cats.map((c) => `<div class="canned-cat">${esc(c)}</div>` + replies.filter((r) => r.category === c).map((r) => {
           const i = replies.indexOf(r);
           if (open !== i) return `<div class="canned-row"><div style="flex:1;min-width:0"><b>${esc(r.title)}</b><div class="muted" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.body.replace(/\s+/g, ' ').slice(0, 140))}</div></div>${r.followUp ? `<span class="tag" title="${esc(r.followUp.title)}">task +${r.followUp.days}d</span>` : ''}<button class="btn sm" data-edit="${i}">Edit</button></div>`;
@@ -1425,7 +1431,7 @@ function renderSettings(el) {
         <datalist id="c-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
         <div class="form-actions" style="margin-top:18px"><button class="btn ghost" id="c-reset" ${customised ? '' : 'disabled'}>Reset to the default replies</button></div>`;
       const persist = async () => { const r = await api('/api/canned', { method: 'PUT', body: { replies } }); replies = r.replies.map((x) => ({ ...x })); customised = true; cannedCache = null; };
-      $('#c-add', body).onclick = () => { replies.push({ id: '', category: 'Other', title: 'New reply', body: 'Hi {{first_name}},\n\n[Your reply]\n\nBest wishes,\n{{my_name}}', keywords: [], followUp: null }); open = replies.length - 1; render(); };
+      $('#c-add', body).onclick = () => { replies.push({ id: '', category: 'Other', title: 'New reply', body: 'Hi {{first_name}},\n\n[Your reply]\n\nBest wishes,\n{{sign_off_name}}', keywords: [], followUp: null }); open = replies.length - 1; render(); };
       $$('[data-edit]', body).forEach((b) => (b.onclick = () => { open = Number(b.dataset.edit); render(); }));
       $$('[data-cancel]', body).forEach((b) => (b.onclick = () => { if (!replies[open]?.id) replies.splice(open, 1); open = null; render(); }));
       $$('[data-del]', body).forEach((b) => (b.onclick = async () => {

@@ -2,14 +2,15 @@
 // (editable in Settings → Canned replies); these defaults are used until edited.
 //
 // Placeholders filled in automatically when a reply is inserted:
-//   {{first_name}} {{sender_email}} {{subject}} {{my_name}} {{business}}
+//   {{first_name}} {{sender_email}} {{subject}} {{sign_off_name}} {{my_name}} {{business}}
 //   {{today}} {{deadline_1_month}}  (one calendar month from today, the UK GDPR limit)
 // [Square brackets] mark parts you complete before sending.
 import crypto from 'node:crypto';
 import express from 'express';
 import { getState, save } from './store.js';
 
-const SIGN_OFF = 'Best wishes,\n{{my_name}}'; // the email signature adds the Tutorise logo and contact line
+// Signed as the team (Settings → Email → "Sign canned replies as"); the email signature adds the logo and contact line.
+const SIGN_OFF = 'Best wishes,\n{{sign_off_name}}';
 
 export const DEFAULT_CANNED = [
   {
@@ -149,7 +150,15 @@ ${SIGN_OFF}`,
   },
 ];
 
-const list = () => getState().canned || DEFAULT_CANNED;
+// Saved replies still ending with an earlier standard sign-off move to {{sign_off_name}}.
+function migrateSignOff() {
+  const st = getState();
+  if (!st.canned || st.cannedSignOffMigrated) return;
+  for (const r of st.canned) r.body = String(r.body).replace(/Best wishes,\n\{\{my_name\}\}(\n\{\{business\}\})?\s*$/, 'Best wishes,\n{{sign_off_name}}');
+  st.cannedSignOffMigrated = true;
+  save();
+}
+const list = () => { migrateSignOff(); return getState().canned || DEFAULT_CANNED; };
 
 function clean(r) {
   const s = (v, n) => String(v ?? '').slice(0, n);
