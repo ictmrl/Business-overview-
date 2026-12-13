@@ -433,7 +433,7 @@ function renderOverview(el) {
       <div class="grid g-4" style="gap:12px">
         <div class="mini"><div class="k">Parents <span id="ac-par-n" class="acc-new"></span></div><div class="v" id="ac-par">—</div><div class="split" id="ac-par-split"></div></div>
         <div class="mini"><div class="k">Students <span id="ac-stu-n" class="acc-new"></span></div><div class="v" id="ac-stu">—</div><div class="split" id="ac-stu-split"></div></div>
-        <div class="mini"><div class="k">Students per parent</div><div class="v" id="ac-ratio">—</div><div class="muted acc-sub">average family size</div></div>
+        <div class="mini"><div class="k">Students per parent</div><div class="v" id="ac-ratio">—</div><div class="muted acc-sub" id="ac-ratio-n">paid + trial plans</div></div>
         <div class="mini" title="Average number of subjects each child studies, counting children whose parent is on a paid or trial plan (not free)"><div class="k">Subjects per child</div><div class="v" id="ac-subj">—</div><div class="muted acc-sub" id="ac-subj-n">paid + trial plans</div></div>
       </div>
     </div>
@@ -523,12 +523,23 @@ function renderOverview(el) {
     drawSplit($('#ac-stu-split', el), { paid: ac.studentsPaid, trialing: ac.studentsTrialing, free: ac.studentsFree, inactive: ac.studentsInactive, total: ac.students });
     const missing = ac.parents == null && ac.students == null;
     $('#ac-hint', el).hidden = !missing || snap.sources?.stats?.state === 'demo';
-    const ratio = ac.parents && ac.students != null ? ac.students / ac.parents : null;
+    // Students per parent: paid and trial families only (free and inactive left out).
+    const per = (st, pa) => (st != null && pa ? st / pa : null);
+    const hasPlanSplit = ac.parentsPaid != null && ac.parentsTrialing != null && ac.studentsPaid != null && ac.studentsTrialing != null;
+    const ratio = hasPlanSplit ? per(ac.studentsPaid + ac.studentsTrialing, ac.parentsPaid + ac.parentsTrialing) : null;
     countUp($('#ac-ratio', el), ratio, (n) => n.toFixed(2));
+    const rSplit = hasPlanSplit ? [per(ac.studentsPaid, ac.parentsPaid), per(ac.studentsTrialing, ac.parentsTrialing)] : [];
+    $('#ac-ratio-n', el).textContent = !hasPlanSplit ? 'needs paid/trial counts from Tutorise'
+      : [rSplit[0] != null && `paid ${rSplit[0].toFixed(1)}`, rSplit[1] != null && `trial ${rSplit[1].toFixed(1)}`].filter(Boolean).join(' · ') || 'paid + trial plans';
     // Subjects per child: children of parents on paid or trial plans (not free), worked out by Tutorise.
-    countUp($('#ac-subj', el), ac.subjectsPerChild, (n) => n.toFixed(1));
+    // When the paid/trial split is known, weight it by paid and trial students so
+    // the headline can only ever reflect paid + trial (never free or inactive).
+    const subj = ac.subjectsPerChildPaid != null && ac.subjectsPerChildTrial != null && ac.studentsPaid != null && ac.studentsTrialing != null && ac.studentsPaid + ac.studentsTrialing > 0
+      ? (ac.subjectsPerChildPaid * ac.studentsPaid + ac.subjectsPerChildTrial * ac.studentsTrialing) / (ac.studentsPaid + ac.studentsTrialing)
+      : ac.subjectsPerChild;
+    countUp($('#ac-subj', el), subj, (n) => n.toFixed(1));
     const split = [ac.subjectsPerChildPaid != null && `paid ${ac.subjectsPerChildPaid.toFixed(1)}`, ac.subjectsPerChildTrial != null && `trial ${ac.subjectsPerChildTrial.toFixed(1)}`].filter(Boolean);
-    $('#ac-subj-n', el).textContent = ac.subjectsPerChild == null ? 'not sent by Tutorise yet'
+    $('#ac-subj-n', el).textContent = subj == null ? 'not sent by Tutorise yet'
       : split.length ? split.join(' · ') : `paid + trial plans${ac.subjectsChildren != null ? ` · ${int(ac.subjectsChildren)} children` : ''}`;
   }
 
