@@ -336,7 +336,7 @@ api.get('/email', async (req, res) => {
     if (usingDemoMail()) { const l = demoMail.list(); return res.json({ messages: l, unread: l.filter((m) => !m.seen).length, demo: true }); }
     if (!mail.emailConfigured(emailCfg())) return res.json({ messages: [], unread: 0, notConfigured: true });
     res.json(await mail.listMessages(emailCfg()));
-  } catch (e) { res.status(502).json({ error: e.message }); }
+  } catch (e) { res.status(502).json({ error: mail.imapErrorText(e) }); }
 });
 api.get('/email/signature-logo.png', (req, res) => res.sendFile(mail.SIGNATURE_LOGO));
 api.get('/email/signature', (req, res) => { const e = emailCfg(); res.json({ enabled: e.signatureEnabled !== false, email: e.signatureEmail || '', website: e.signatureWebsite || '', signOffName: e.signOffName || 'The Tutorise Team' }); });
@@ -346,7 +346,7 @@ api.get('/email/:uid', async (req, res) => {
     const m = await mail.getMessage(emailCfg(), req.params.uid); // marks it read on the server
     res.json(m);
     tick(); // recount unread now so the badge updates everywhere
-  } catch (e) { res.status(502).json({ error: e.message }); }
+  } catch (e) { res.status(502).json({ error: mail.imapErrorText(e) }); }
 });
 api.post('/email/:uid/flag', async (req, res) => {
   try {
@@ -354,7 +354,7 @@ api.post('/email/:uid/flag', async (req, res) => {
     await mail.setFlag(emailCfg(), req.params.uid, req.body.flag, !!req.body.on);
     tick();
     res.json({ ok: true });
-  } catch (e) { res.status(502).json({ error: e.message }); }
+  } catch (e) { res.status(502).json({ error: mail.imapErrorText(e) }); }
 });
 api.post('/email/:uid/reply', async (req, res) => {
   if (!req.body?.text?.trim()) return res.status(400).json({ error: 'Reply is empty' });
@@ -362,7 +362,7 @@ api.post('/email/:uid/reply', async (req, res) => {
     if (usingDemoMail()) { demoMail.markAnswered(req.params.uid); return res.json({ ok: true, demo: true }); }
     res.json(await mail.sendReply(emailCfg(), req.params.uid, req.body));
     tick();
-  } catch (e) { res.status(502).json({ error: e.message }); }
+  } catch (e) { res.status(502).json({ error: mail.imapErrorText(e) }); }
 });
 
 api.use('/tasks', tasksRouter((summary) => {

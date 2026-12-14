@@ -92,7 +92,26 @@ export async function disconnectEmail() {
 
 const addr = (a) => (a && a[0] ? { name: a[0].name || '', address: a[0].address || '' } : { name: '', address: '' });
 
+// ImapFlow's errors just say "Command failed"; the server's own reason is in
+// responseText / serverResponseCode.
+export const imapErrorText = (e) => {
+  const why = [e?.serverResponseCode, e?.responseText].filter(Boolean).join(': ');
+  return why && !String(e?.message).includes(why) ? `${e.message} (${why})` : String(e?.message || e);
+};
+
+// A connection the server has quietly dropped or put in a bad state makes the
+// next command fail. Retry once on a fresh connection before reporting it.
 export async function listMessages(cfg) {
+  try { return await listMessagesOnce(cfg); }
+  catch (e) {
+    console.warn('[email] list failed, reconnecting:', imapErrorText(e));
+    await disconnectEmail();
+    try { return await listMessagesOnce(cfg); }
+    catch (e2) { const err = new Error(imapErrorText(e2)); lastError = err.message; throw err; }
+  }
+}
+
+async function listMessagesOnce(cfg) {
   const c = await getClient(cfg);
   const total = c.mailbox.exists;
   if (!total) return { messages: [], unread: 0 };
@@ -128,18 +147,20 @@ export async function listMessages(cfg) {
   const small = needBody.filter((x) => x.size <= SMALL).map((x) => x.uid);
   const big = needBody.filter((x) => x.size > SMALL);
   const retry = [];
-  if (small.length) {
-    for await (const m of c.fetch(small.join(','), { uid: true, source: true }, { uid: true })) await parse(m.uid, m.source);
-  }
+  // Bodies are only for previews, so a failure here (e.g. a message deleted
+  // meanwhile) leaves those previews blank instead of failing the whole list.
+  const bodies = async (what, opts, each) => {
+    try { for await (const m of c.fetch(what, opts, { uid: true })) await each(m); }
+    catch (e) { console.warn('[email] preview fetch failed:', imapErrorText(e)); }
+  };
+  if (small.length) await bodies(small.join(','), { uid: true, source: true }, (m) => parse(m.uid, m.source));
   if (big.length) {
-    for await (const m of c.fetch(big.map((x) => x.uid).join(','), { uid: true, source: { maxLength: 256 * 1024 } }, { uid: true })) {
+    await bodies(big.map((x) => x.uid).join(','), { uid: true, source: { maxLength: 256 * 1024 } }, async (m) => {
       if (m.source?.length) await parse(m.uid, m.source); else retry.push(m.uid);
-    }
+    });
   }
   const fullOk = retry.filter((uid) => (needBody.find((x) => x.uid === uid)?.size || 0) <= 5 * 1024 * 1024);
-  if (fullOk.length) {
-    for await (const m of c.fetch(fullOk.join(','), { uid: true, source: true }, { uid: true })) await parse(m.uid, m.source);
-  }
+  if (fullOk.length) await bodies(fullOk.join(','), { uid: true, source: true }, (m) => parse(m.uid, m.source));
   for (const m of msgs) m.preview = bodyCache.get(m.uid)?.preview || '';
   msgs.sort((a, b) => new Date(b.date) - new Date(a.date));
   // SEARCH on the open mailbox is always current; STATUS on an open mailbox can be cached by some servers.
