@@ -48,6 +48,7 @@ export const SECRET_FIELDS = {
   stripe: ['secretKey'],
   costs: ['anthropicAdminKey', 'openaiAdminKey'],
   email: ['imapPassword', 'smtpPassword'],
+  marketing: ['anthropicApiKey', 'shareToken'],
 };
 
 export const DEFAULT_SETTINGS = {
@@ -103,9 +104,19 @@ export const DEFAULT_SETTINGS = {
     fromName: 'Tutorise', fromAddress: '', fetchCount: 30,
     signatureEnabled: true, signatureEmail: 'hello@tutorise.uk', signatureWebsite: 'tutorise.uk', signOffName: 'The Tutorise Team',
   },
+  // The Marketing tab: the lead radar (server/marketing/) and tracked links. Off until switched on, so nothing is spent by default.
+  marketing: {
+    anthropicApiKey: '', shareToken: '', radarEnabled: false,
+    searchQueries: 'recommend a GCSE tutor\nlooking for a maths tutor for my child\nis a tutor worth it mock results\nonline tutor 11+ or KS2 recommendations',
+    searchSites: 'mumsnet.com\nnetmums.com\nreddit.com',
+    feedUrls: '',
+    blockedSites: 'thestudentroom.co.uk\nreddit.com/r/GCSE\nreddit.com/r/6thForm\nreddit.com/r/alevel\nreddit.com/r/UKschools',
+    groupLinks: '', signOffName: 'Matt', dailyDraftCap: 10, minScore: 3, monthlyBudgetUsd: 15,
+    priceOneSubject: 19.99, priceTwoSubjects: 34.99, trialDays: 14, siteUrl: 'https://tutorise.uk',
+  },
 };
 
-const DEFAULT_STATE = { settings: DEFAULT_SETTINGS, user: null, passkeys: [], uptime: {}, daily: {}, tasks: [] };
+const DEFAULT_STATE = { settings: DEFAULT_SETTINGS, user: null, passkeys: [], uptime: {}, daily: {}, tasks: [], marketing: { leads: [], runs: [], spend: {}, tags: [] } };
 
 function deepMerge(base, over) {
   if (Array.isArray(base) || typeof base !== 'object' || base === null) return over === undefined ? base : over;

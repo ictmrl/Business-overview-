@@ -1,5 +1,6 @@
 import { areaChart, barChart, hBars, donut, ring, sparkline, uptimeStrip, countUp, compact, esc, hideTip } from './charts.js';
 import { REPEATS, statusOf, dueLabel, occurrences, summarise, addDays } from './tasks-core.js';
+import { renderMarketingView } from './marketing.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -105,6 +106,7 @@ const I = {
   key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11a4 4 0 1 0-4 4"/><path d="M8 3a8 8 0 0 1 8 8v2"/><path d="M4 7a8 8 0 0 0-1 4c0 2 .5 3.5 1.3 5"/><path d="M12 11v3c0 3 1 5 2 7"/><path d="M16 17c0 1.5.3 3 1 4"/><path d="M20 11c0 2-.2 4 .5 6"/></svg>',
   reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 14-5-5 5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v6"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>',
+  megaphone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 8a5 5 0 0 1 0 8"/><path d="M18 5a9 9 0 0 1 0 14"/></svg>',
   tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="m9 15 2 2 4-4"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>',
   logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
@@ -215,6 +217,7 @@ const VIEWS = {
   overview: { title: 'Overview', icon: 'overview', render: renderOverview },
   tasks: { title: 'Tasks', icon: 'tasks', render: renderTasks },
   inbox: { title: 'Inbox', icon: 'mail', render: renderInbox },
+  marketing: { title: 'Marketing', icon: 'megaphone', render: (el) => renderMarketingView(el, { api, toast, $, $$, esc, getSnap: () => state.snap }) },
   ai: { title: 'AI Challenges', icon: 'ai', render: renderAI },
   infra: { title: 'Infrastructure', icon: 'infra', render: renderInfra },
   settings: { title: 'Settings', icon: 'settings', render: renderSettings },
@@ -1303,6 +1306,26 @@ const SECTIONS = {
     fields: [
       { k: 'urls', label: 'URLs (one per line)', type: 'textarea', full: true },
       { k: 'intervalSeconds', label: 'Check every (seconds)', type: 'number' },
+    ],
+  },
+  marketing: {
+    title: 'Marketing', desc: 'The lead radar on the Marketing tab: it searches parent forums for people asking about tutoring and drafts a reply from you for each. It never posts anything. It uses its own Anthropic API key (Console → API keys), and stops for the month at the budget below. Prices and trial length are what drafts may quote, so keep them in step with the site.', test: true,
+    fields: [
+      { k: 'anthropicApiKey', label: 'Anthropic API key (sk-ant-api…)', secret: true, full: true },
+      { k: 'signOffName', label: 'Replies are written as', hint: 'Your first name, as the founder' },
+      { k: 'siteUrl', label: 'Website', hint: 'Used in tracked links and QR codes' },
+      { k: 'priceOneSubject', label: 'Price, one subject (£ a month)', type: 'number' },
+      { k: 'priceTwoSubjects', label: 'Price, two subjects (£ a month)', type: 'number' },
+      { k: 'trialDays', label: 'Free trial (days)', type: 'number' },
+      { k: 'monthlyBudgetUsd', label: 'Monthly budget ($)', type: 'number', hint: 'Searches cost about 1p to 3p each; a draft about 1p.' },
+      { k: 'dailyDraftCap', label: 'Drafts a day (radar)', type: 'number', hint: 'Posts you add yourself don’t count.' },
+      { k: 'minScore', label: 'Lowest fit to draft (1–5)', type: 'number' },
+      { k: 'searchQueries', label: 'What it searches for (one per line, at most 8)', type: 'textarea', full: true },
+      { k: 'searchSites', label: 'Sites it searches (one per line)', type: 'textarea', full: true },
+      { k: 'feedUrls', label: 'RSS or Atom feeds (optional, one per line)', type: 'textarea', full: true },
+      { k: 'blockedSites', label: 'Never draft for (pupil spaces)', type: 'textarea', full: true, hint: '“reddit.com/r/GCSE” blocks that community only.' },
+      { k: 'groupLinks', label: 'Your local groups for the search pack', type: 'textarea', full: true, hint: 'One per line as “Name | https://address”.' },
+      { k: 'shareToken', label: 'Share token for an iPhone Shortcut (optional)', secret: true, full: true, hint: 'Make one with: openssl rand -hex 32. The Shortcut POSTs {"url","text"} to /api/marketing/share with “Authorization: Bearer <token>”. Doesn’t work while Cloudflare Access is switched on.' },
     ],
   },
   canned: { title: 'Canned replies', custom: true },

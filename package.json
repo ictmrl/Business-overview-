@@ -8,7 +8,8 @@
   "scripts": {
     "prestart": "node scripts/ensure-deps.js",
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "test": "node --test \"server/**/*.test.js\""
   },
   "engines": {
     "node": ">=20"
@@ -23,6 +24,7 @@
     "mailparser": "^3.14.3",
     "nodemailer": "^10.5.0",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "web-push": "^4.0.0"
   }
 }

@@ -20,6 +20,8 @@ import * as mail from './sources/email.js';
 import { tasksRouter, tasksSummary, overdueTasks } from './tasks.js';
 import { pushRouter, checkForNotifications, badgeParts } from './push.js';
 import { cannedRouter } from './canned.js';
+import { marketingRouter, shareHandler } from './marketing/router.js';
+import { startRadarSchedule, testAnthropicKey } from './marketing/radar.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const problems = hostedConfigProblems();
@@ -88,6 +90,8 @@ app.use(session({
 }));
 
 app.use('/api/auth', authRouter);
+// The iPhone Shortcut's share endpoint: its own bearer token instead of the sign-in (see server/marketing/router.js).
+app.use('/api/marketing/share', shareHandler());
 
 // ---------------------------------------------------------------- snapshot
 let snapshot = { updatedAt: null };
@@ -322,6 +326,7 @@ api.post('/settings/:section/test', async (req, res) => {
       message = `Connected — ${parts.join(', ')}; estimated £${r.projected.toFixed(2)} for the month` + (r.errors.length ? `. Problems: ${r.errors.join(' · ')}` : '');
     } else if (section === 'stripe') { resetStripeCache(); const r = await fetchStripe(cfg); message = `Connected — MRR ${r.currency} ${r.mrr.toFixed(2)}, ${r.payingSubscribers} paying and ${r.trialingSubscribers} trialing subscriptions`; resetStripeCache(); }
     else if (section === 'email') message = await mail.testEmail(cfg);
+    else if (section === 'marketing') { if (!cfg.anthropicApiKey) throw new Error('Paste an Anthropic API key first'); message = await testAnthropicKey(cfg.anthropicApiKey); }
     else if (section === 'uptime') { const urls = parseUrls(cfg.urls); await checkAll(urls); message = `Checked ${urls.length} URLs`; }
     else throw new Error('Nothing to test');
     res.json({ ok: true, message });
@@ -374,6 +379,7 @@ api.use('/tasks', tasksRouter((summary) => {
 }));
 api.use('/push', pushRouter(() => snapshot));
 api.use('/canned', cannedRouter());
+api.use('/marketing', marketingRouter());
 app.use('/api', api);
 
 // Static frontend
@@ -389,4 +395,5 @@ app.listen(PORT, HOST, () => {
   if (HOSTED && !PUBLIC_URL) console.log('  No DASH_PUBLIC_URL or Railway domain variable: the dashboard uses the address each request arrives on.\n');
   if (HOSTED && !cfAccessEnabled) console.warn('  Note: Cloudflare Access is not configured. The dashboard is protected only by its own sign-in (see DEPLOY.md).\n');
   restartLoop();
+  startRadarSchedule();
 });
