@@ -25,6 +25,8 @@ export function normalizeStats(raw = {}) {
     out.subscribers = { total, paid, trialing, trialsEndingSoon: opt(s.trialsEndingSoon), newToday: opt(s.newToday), newTrialsToday: opt(s.newTrialsToday), churnRate: opt(s.churnRate), history: hist(s.history) };
   }
   if (rawCosts) out.costsRaw = rawCosts;
+  // Tracked marketing links (tutorise.uk/go/<code>): scans, trials and paying families per code, for the Marketing tab.
+  if (Array.isArray(raw.sourceTags)) out.sourceTags = raw.sourceTags.slice(0, 1000).map((t) => ({ code: String(t.code || ''), scans: num(t.scans), trials: num(t.trials), paid: num(t.paid), lastScanAt: t.lastScanAt || null })).filter((t) => t.code);
   if (Object.keys(acc).length) out.accounts = {
     parents: opt(acc.parents ?? acc.families), students: opt(acc.students ?? acc.children),
     parentsNewToday: opt(acc.parentsNewToday), studentsNewToday: opt(acc.studentsNewToday),

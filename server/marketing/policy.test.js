@@ -1,0 +1,105 @@
+// Run with: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_BLOCKED_SITES, ageInDays, budgetReached, conversionPercent, draftProblems, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough,
+  mentionsTutoring, normaliseSourceCode, normaliseUrl, parseFeed, parseGroupLinks, resolveRadarSettings, runSlotKey, searchPackLinks, splitLines,
+  suggestCode, tagLink, validateSharedPost, validateTagInput,
+} from './policy.js';
+
+test('splitLines trims, drops blanks and repeats', () => {
+  assert.deepEqual(splitLines(' a \n\nB\r\nb\n c'), ['a', 'B', 'c']);
+  assert.deepEqual(splitLines(''), []);
+});
+
+test('normaliseUrl strips tracking, fragments, www and trailing slashes', () => {
+  assert.equal(normaliseUrl('http://www.mumsnet.com/talk/x/123/?utm_source=a&page=2#post'), 'https://mumsnet.com/talk/x/123?page=2');
+  assert.equal(normaliseUrl('https://m.facebook.com/groups/1/posts/2/?mibextid=abc'), 'https://facebook.com/groups/1/posts/2');
+  assert.equal(normaliseUrl('nope'), null);
+});
+
+test('isBlockedUrl blocks pupil sites and communities only', () => {
+  assert.equal(isBlockedUrl('https://www.thestudentroom.co.uk/showthread.php?t=1', DEFAULT_BLOCKED_SITES), true);
+  assert.equal(isBlockedUrl('https://reddit.com/r/gcse/comments/abc', DEFAULT_BLOCKED_SITES), true);
+  assert.equal(isBlockedUrl('https://reddit.com/r/GCSEhelp/comments/abc', DEFAULT_BLOCKED_SITES), false);
+  assert.equal(isBlockedUrl('https://reddit.com/r/UKParenting/comments/abc', DEFAULT_BLOCKED_SITES), false);
+});
+
+test('page ages and freshness', () => {
+  const now = new Date('2026-12-17T09:00:00Z');
+  assert.equal(ageInDays('3 days ago', now), 3);
+  assert.equal(ageInDays('yesterday', now), 1);
+  assert.equal(Math.round(ageInDays('December 15, 2026', now)), 2);
+  assert.equal(ageInDays('whenever', now), null);
+  assert.equal(isFreshEnough('2 weeks ago', now), false);
+  assert.equal(isFreshEnough(null, now), true);
+});
+
+test('runSlotKey follows UK time in winter and summer', () => {
+  assert.equal(runSlotKey(new Date('2026-12-17T07:59:00Z')), null);
+  assert.equal(runSlotKey(new Date('2026-12-17T08:00:00Z')), '2026-12-17 08');
+  assert.equal(runSlotKey(new Date('2026-12-17T18:05:00Z')), '2026-12-17 18');
+  assert.equal(runSlotKey(new Date('2026-07-01T07:30:00Z')), '2026-07-01 08');
+});
+
+test('caps and budget', () => {
+  assert.equal(draftsLeftToday(10, 3), 7);
+  assert.equal(draftsLeftToday(10, 12), 0);
+  assert.equal(budgetReached(14.99, 15), false);
+  assert.equal(budgetReached(15, 15), true);
+  assert.equal(budgetReached(0, 0), true);
+});
+
+test('extractJsonArray', () => {
+  assert.deepEqual(extractJsonArray('ok:\n```json\n[{"url":"https://a.com"}]\n```'), [{ url: 'https://a.com' }]);
+  assert.equal(extractJsonArray('none'), null);
+});
+
+test('parseFeed reads RSS and Atom', () => {
+  const rss = '<rss><channel><item><title><![CDATA[Tutor for Y10?]]></title><link>https://www.mumsnet.com/talk/1</link><pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate><description>&lt;p&gt;Help &amp;amp; fast&lt;/p&gt;</description></item></channel></rss>';
+  assert.deepEqual(parseFeed(rss), [{ title: 'Tutor for Y10?', url: 'https://www.mumsnet.com/talk/1', published: 'Tue, 15 Dec 2026 10:00:00 GMT', summary: 'Help & fast' }]);
+  const atom = '<feed><entry><title>Mocks</title><link href="https://x.com/t/2"/><updated>2026-12-16T09:00:00Z</updated><summary>Tutor worth it?</summary></entry></feed>';
+  assert.equal(parseFeed(atom)[0].url, 'https://x.com/t/2');
+  assert.equal(mentionsTutoring('Any maths TUTOR in Truro?'), true);
+  assert.equal(mentionsTutoring('Best slow cooker?'), false);
+});
+
+test('group links and the search pack', () => {
+  const g = parseGroupLinks('Truro Mums | https://www.facebook.com/groups/123\nbad line\nhttps://nextdoor.co.uk/g/1');
+  assert.deepEqual(g, [{ name: 'Truro Mums', url: 'https://www.facebook.com/groups/123' }, { name: 'nextdoor.co.uk', url: 'https://nextdoor.co.uk/g/1' }]);
+  assert.deepEqual(searchPackLinks(g).slice(-2), g);
+});
+
+test('resolveRadarSettings keeps numbers in safe bounds', () => {
+  const s = resolveRadarSettings({ dailyDraftCap: 500, minScore: 0, monthlyBudgetUsd: -5, searchQueries: Array.from({ length: 12 }, (_, i) => `q${i}`).join('\n'), siteUrl: 'http://x' });
+  assert.equal(s.dailyDraftCap, 50);
+  assert.equal(s.minScore, 1);
+  assert.equal(s.monthlyBudgetUsd, 0);
+  assert.equal(s.searchQueries.length, 8);
+  assert.equal(s.siteUrl, 'https://tutorise.uk');
+  assert.equal(resolveRadarSettings({}).signOffName, 'Matt');
+});
+
+test('validateSharedPost', () => {
+  assert.ok(validateSharedPost({}).error);
+  assert.deepEqual(validateSharedPost({ url: 'https://www.facebook.com/groups/1/posts/2/?mibextid=x', text: ' Any tutors? ' }), { ok: true, url: 'https://facebook.com/groups/1/posts/2', text: 'Any tutors?', site: 'facebook.com' });
+});
+
+test('draftProblems', () => {
+  assert.deepEqual(draftProblems('I’m Matt, I run Tutorise.'), []);
+  assert.deepEqual(draftProblems('Try an AI tutor.'), ['doesn’t say it’s from Tutorise']);
+  assert.ok(draftProblems('As a mum myself, Tutorise guarantees…').length === 2);
+});
+
+test('source tags: codes, links and validation', () => {
+  assert.equal(normaliseSourceCode(' Leaflet-Truro '), 'leaflet-truro');
+  assert.equal(normaliseSourceCode('a--b'), null);
+  assert.equal(suggestCode(['poster', 'St Austell & Bodmin Café']), 'poster-st-austell-and-bodmin-cafe');
+  assert.equal(tagLink('https://tutorise.uk/', 'leaflet-truro'), 'https://tutorise.uk/go/leaflet-truro');
+  assert.deepEqual(validateTagInput({ label: 'December leaflet', channel: 'leaflet', location: ' Wadebridge library ' }),
+    { ok: true, value: { label: 'December leaflet', channel: 'leaflet', location: 'Wadebridge library', code: 'leaflet-wadebridge-library' } });
+  assert.ok(validateTagInput({ label: 'X', channel: 'billboard' }).error);
+  assert.ok(validateTagInput({ label: 'X', channel: 'leaflet', code: 'Bad code!' }).error);
+  assert.equal(conversionPercent(40, 3), 8);
+  assert.equal(conversionPercent(0, 0), null);
+});

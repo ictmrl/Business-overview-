@@ -99,6 +99,14 @@ arrays are daily, oldest first, ideally the last 30 days.
 }
 ```
 
+**Marketing links (`sourceTags`).** Optional array, one item per tracked link
+(`tutorise.uk/go/<code>`, made on the Marketing tab): `{ "code", "scans",
+"firstScanAt", "lastScanAt", "trials", "paid" }`. `scans` counts each time the
+link was opened; `trials` the families who signed up from the page it opened;
+`paid` those of them now paying. HQ shows the numbers against the tags it made
+and ignores other codes. Leave it out and the tab says Tutorise isn't sending
+them yet.
+
 **AI costs.** Log the token usage returned with every Anthropic/OpenAI call
 (input, output, cache read/write) and price it from a table kept in one config
 file. The dashboard projects the month-end total from `history` (month to date
