@@ -121,14 +121,16 @@ const SCORING_GUIDE = [
   '3: a parent or carer discussing their child’s schoolwork or exams where a short, helpful mention of a tutor would be welcome.',
   '2: loosely related.',
   '1: not relevant, written by a pupil, a teacher or tutor advertising, or a business. A pupil (anyone who seems under 18) always scores 1 and gets no draft.',
+  'If the poster asks tutors, businesses or sellers not to reply (for example "please don’t reply if you are a tutor selling your services"), set posterAsksNoSellers to true: no draft is written, whatever the score.',
 ].join('\n');
 
 const ASSESSMENT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['whoIsAsking', 'reason', 'score', 'summary', 'draft'],
+  required: ['whoIsAsking', 'posterAsksNoSellers', 'reason', 'score', 'summary', 'draft'],
   properties: {
     whoIsAsking: { type: 'string', enum: ['parent_or_carer', 'pupil', 'tutor_or_business', 'other'] },
+    posterAsksNoSellers: { type: 'boolean', description: 'True when the poster asks tutors, businesses or sellers not to reply.' },
     reason: { type: 'string', description: 'One plain sentence for the founder on why this score.' },
     score: { type: 'integer' },
     summary: { type: 'string', description: 'What the poster asks, in a sentence or two, with no names.' },
@@ -157,6 +159,8 @@ async function assessPost(post, s, minScore) {
     return JSON.parse(text);
   });
   const score = Math.min(5, Math.max(1, Math.round(Number(parsed.score) || 1)));
+  // The poster asked sellers not to reply: respected, so nothing is drafted.
+  if (parsed.posterAsksNoSellers === true) return { score: 1, reason: 'The poster asked tutors and businesses not to reply.', summary: String(parsed.summary || '').trim().slice(0, 600), draft: '' };
   const pupil = parsed.whoIsAsking === 'pupil';
   const draft = parsed.whoIsAsking === 'parent_or_carer' && score >= minScore ? String(parsed.draft || '').trim() : '';
   return { score: pupil ? 1 : score, reason: String(parsed.reason || '').trim(), summary: String(parsed.summary || '').trim().slice(0, 600), draft };
@@ -182,7 +186,7 @@ async function searchOneQuery(query, s, now) {
     `Search for recent posts (from the last few days) where a parent or carer in the UK asks about this: "${query}".`,
     `Look on: ${sites.join(', ')}.`,
     'Keep only threads where a parent or carer is asking for a tutor, a tutoring recommendation, or help for their child with school subjects or exams.',
-    'Leave out posts by pupils or students, by tutors or companies advertising, news articles, and anything older than about a week.',
+    'Leave out posts by pupils or students, by tutors or companies advertising, news articles, anything older than about a week, and threads where the poster asks tutors or businesses not to reply.',
     'Answer with ONLY a JSON array of at most 8 objects: {"url": the thread address exactly as in the search results, "title": the thread title, "summary": one or two sentences on what the poster asks, with no names or usernames}. Answer [] if nothing fits.',
   ].join('\n');
   let r;

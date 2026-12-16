@@ -8,8 +8,6 @@ export const RUN_HOURS_UK = [8, 18];
 export const MAX_SEARCHES_PER_QUERY = 3;
 export const MAX_LEADS = 500;
 
-export const DEFAULT_SEARCH_SITES = ['mumsnet.com', 'netmums.com', 'reddit.com'];
-export const DEFAULT_SEARCH_QUERIES = ['recommend a GCSE tutor', 'looking for a maths tutor for my child', 'is a tutor worth it mock results', 'online tutor 11+ or KS2 recommendations'];
 export const DEFAULT_BLOCKED_SITES = ['thestudentroom.co.uk', 'reddit.com/r/GCSE', 'reddit.com/r/6thForm', 'reddit.com/r/alevel', 'reddit.com/r/UKschools'];
 
 /** One trimmed entry per line, no blanks, no repeats (case ignored). */
@@ -141,6 +139,10 @@ export function searchPackLinks(groups) {
     { name: 'Nextdoor: tutor', url: `https://nextdoor.co.uk/search/posts/?query=${q('tutor')}` },
     { name: 'Google, last week: Mumsnet tutor threads', url: `https://www.google.com/search?q=${q('site:mumsnet.com tutor')}&tbs=qdr:w` },
     { name: 'Google, last week: parents asking for a tutor', url: `https://www.google.com/search?q=${q('"recommend a tutor" OR "looking for a tutor" UK')}&tbs=qdr:w` },
+    { name: 'Mumsnet Tutoring forum: newest threads', url: 'https://www.mumsnet.com/talk/tutoring' },
+    { name: 'Google, last week: Netmums tutor threads', url: `https://www.google.com/search?q=${q('site:netmums.com tutor')}&tbs=qdr:w` },
+    { name: 'Google, last week: Reddit UK parents and tutors', url: `https://www.google.com/search?q=${q('site:reddit.com tutor (UKParenting OR "my son" OR "my daughter")')}&tbs=qdr:w` },
+    { name: 'Gumtree: tutor wanted', url: `https://www.gumtree.com/search?q=${q('tutor wanted')}` },
     ...groups,
   ];
 }

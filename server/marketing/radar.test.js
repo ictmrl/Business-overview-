@@ -53,9 +53,25 @@ test('a site that blocks Anthropic’s search is skipped and remembered; the run
   assert.deepEqual(radar.unreachableSites(), []);
 });
 
+test('a thread where the poster asks sellers not to reply gets no draft', async () => {
+  radar.clearUnreachableSites();
+  updateSection('marketing', { searchSites: 'mumsnet.com' });
+  radar.setClientForTests({
+    messages: {
+      create: async () => ({ model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify({ whoIsAsking: 'parent_or_carer', posterAsksNoSellers: true, reason: 'x', score: 5, summary: 'Wants a tutor but no sellers.', draft: 'Hi, I’m Matt…' }) }] }),
+    },
+  });
+  const added = await radar.addSharedLead({ text: 'Recommend an 11+ tutor you have used? Please don’t reply if you are a tutor selling your services.', url: 'https://www.mumsnet.com/talk/secondary/999-no-sellers' });
+  assert.equal(added.lead.draft, '');
+  assert.equal(added.lead.score, 1);
+  assert.match(added.lead.scoreReason, /asked tutors and businesses not to reply/);
+});
+
 test('when every site blocks the search, the run says so plainly', async () => {
   updateSection('marketing', { searchSites: 'reddit.com' });
   radar.clearUnreachableSites();
+  radar.setClientForTests({ messages: { create: async () => { throw Object.assign(new Error(`400 {"type":"error","error":{"type":"invalid_request_error","message":"The following domains are not accessible to our user agent: ['reddit.com']."}}`), { status: 400 }); } } });
   const out = await radar.runRadar({ trigger: 'manual' });
   assert.match(out.note, /None of the sites in Settings → Marketing can be searched/);
   radar.setClientForTests(null);
