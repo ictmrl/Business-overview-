@@ -179,6 +179,7 @@ export function renderMarketingView(el, { api, toast, $, $$, esc, getSnap }) {
       `<span class="status ${data.spent >= s.monthlyBudgetUsd ? 'critical' : 'neutral'}">Spent this month ${usd(data.spent)} of ${usd(s.monthlyBudgetUsd)}</span>`,
       `<span class="status neutral">Drafts today ${data.draftsToday} of ${s.dailyDraftCap}</span>`,
       data.keySet ? '' : '<a href="#settings/marketing" class="status warning" style="text-decoration:none">Add an Anthropic API key in Settings → Marketing</a>',
+      data.unreachable?.length ? `<a href="#settings/marketing" class="status warning" style="text-decoration:none" title="These sites block Anthropic’s search, so the radar skips them. Saving the site list tries them again.">Can’t search ${esc(data.unreachable.join(', '))}</a>` : '',
     ].join('');
     const last = data.runs[0];
     $('#m-last', el).textContent = data.running ? 'A run is going now…' : last ? `Last run ${when(last.startedAt)}: ${last.finishedAt ? `${last.found} new, ${last.drafted} drafted.` : 'still running.'}${last.note ? ' ' + last.note : ''}` : 'It hasn’t run yet.';

@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { getState, getSettings, save } from '../store.js';
 import {
   LEAD_RETENTION_DAYS, MAX_LEADS, MAX_SEARCHES_PER_QUERY, budgetReached, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough, mentionsTutoring,
-  normaliseUrl, parseFeed, resolveRadarSettings, runSlotKey, siteOf, ukDate, ukMonth, validateSharedPost,
+  normaliseUrl, parseFeed, resolveRadarSettings, runSlotKey, siteOf, ukDate, ukMonth, validateSharedPost, blockedDomainsFromError, shortError,
 } from './policy.js';
 
 const SEARCH_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5'];
@@ -49,7 +49,12 @@ export const spentThisMonth = (now = new Date()) => mk().spend[ukMonth(now)] || 
 
 // ---- Anthropic
 
+// Tests swap in a stand-in client so the search and draft paths run without the network.
+let testClient = null;
+export function setClientForTests(c) { testClient = c; }
+
 async function client() {
+  if (testClient) return testClient;
   const key = getSettings().marketing.anthropicApiKey;
   if (!key) throw new Error('Add an Anthropic API key in Settings → Marketing first.');
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
@@ -60,7 +65,11 @@ async function withFallback(models, label, call) {
   let last;
   for (const [i, model] of models.entries()) {
     try { return await call(model); }
-    catch (e) { last = e; if (i < models.length - 1) console.warn(`${label} failed on ${model}; trying ${models[i + 1]}:`, e.message); }
+    catch (e) {
+      last = e;
+      if (e?.status === 400) break; // a bad request fails the same way on every model
+      if (i < models.length - 1) console.warn(`${label} failed on ${model}; trying ${models[i + 1]}:`, e.message);
+    }
   }
   throw last;
 }
@@ -157,18 +166,28 @@ async function assessPost(post, s, minScore) {
 
 const domainsOf = (sites) => [...new Set(sites.map((x) => x.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]).filter(Boolean))];
 
+// Sites whose owners block Anthropic's search (the API refuses the whole request when one is in allowed_domains). Learnt from the error, kept so
+// later runs skip them, and shown on the Marketing tab. Cleared when the site list is saved again, so a site that unblocks can be tried.
+const unreachable = () => (mk().unreachable ||= {});
+export function unreachableSites() { return Object.keys(unreachable()); }
+export function clearUnreachableSites() { mk().unreachable = {}; save(); }
+
 async function searchOneQuery(query, s, now) {
-  const domains = domainsOf(s.searchSites);
-  if (!domains.length) return [];
+  const skip = unreachable();
+  const sites = s.searchSites.filter((x) => !skip[domainsOf([x])[0]]);
+  const domains = domainsOf(sites);
+  if (!domains.length) throw new Error('None of the sites in Settings → Marketing can be searched (they block Anthropic’s search). Add others, such as mumsnet.com.');
   const c = await client();
   const prompt = [
     `Search for recent posts (from the last few days) where a parent or carer in the UK asks about this: "${query}".`,
-    `Look on: ${s.searchSites.join(', ')}.`,
+    `Look on: ${sites.join(', ')}.`,
     'Keep only threads where a parent or carer is asking for a tutor, a tutoring recommendation, or help for their child with school subjects or exams.',
     'Leave out posts by pupils or students, by tutors or companies advertising, news articles, and anything older than about a week.',
     'Answer with ONLY a JSON array of at most 8 objects: {"url": the thread address exactly as in the search results, "title": the thread title, "summary": one or two sentences on what the poster asks, with no names or usernames}. Answer [] if nothing fits.',
   ].join('\n');
-  const r = await withFallback(SEARCH_MODELS, 'Lead search', async (model) => {
+  let r;
+  try {
+    r = await withFallback(SEARCH_MODELS, 'Lead search', async (model) => {
     const res = await c.messages.create({
       model, max_tokens: 3000, messages: [{ role: 'user', content: prompt }],
       tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: MAX_SEARCHES_PER_QUERY, allowed_domains: domains, user_location: { type: 'approximate', country: 'GB' } }],
@@ -177,6 +196,14 @@ async function searchOneQuery(query, s, now) {
     recordSpend(res);
     return res;
   });
+  } catch (e) {
+    const blocked = blockedDomainsFromError(e.message);
+    if (!blocked?.length) throw e;
+    // Refused requests aren't charged. Note the sites and search again without them.
+    for (const d of blocked) skip[d] = new Date().toISOString();
+    save();
+    return searchOneQuery(query, s, now);
+  }
   // Only addresses that came back in the search results themselves, so the model can't invent a thread.
   const seen = new Map();
   for (const b of r.content) {
@@ -253,9 +280,11 @@ export async function runRadar({ trigger, slotKey = null, now = new Date() }) {
     const candidates = [];
     for (const q of s.searchQueries) {
       try { candidates.push(...(await searchOneQuery(q, s, now))); }
-      catch (e) { console.warn('Lead search failed:', e.message); notes.push(`A search failed (“${q}”): ${e.message}`); }
+      catch (e) { console.warn('Lead search failed:', e.message); notes.push(`A search failed (“${q}”): ${shortError(e.message)}`); }
       if (budgetReached(spentThisMonth(now), s.monthlyBudgetUsd)) { notes.push('Stopped searching: budget reached.'); break; }
     }
+    const cantSearch = s.searchSites.map((x) => domainsOf([x])[0]).filter((d) => unreachable()[d]);
+    if (cantSearch.length) notes.push(`Skipped ${[...new Set(cantSearch)].join(', ')}: ${cantSearch.length === 1 ? 'that site blocks' : 'those sites block'} Anthropic’s search.`);
     for (const f of s.feedUrls) {
       try { candidates.push(...(await readOneFeed(f, s, now))); }
       catch (e) { notes.push(`A feed couldn’t be read (${siteOf(f) || f}).`); }
@@ -279,7 +308,7 @@ export async function runRadar({ trigger, slotKey = null, now = new Date() }) {
     })();
   } catch (e) {
     console.error('Lead radar run failed', e);
-    notes.push(`The run failed: ${e.message}`);
+    notes.push(`The run failed: ${shortError(e.message)}`);
   } finally {
     running = false;
     run.finishedAt = new Date().toISOString();
@@ -323,7 +352,7 @@ export async function draftLead(id, newText) {
     return { ok: true, lead };
   } catch (e) {
     console.warn('Lead draft failed:', e.message);
-    return { error: `The draft couldn’t be written just now (${e.message}). Try again in a minute.` };
+    return { error: `The draft couldn’t be written just now (${shortError(e.message)}). Try again in a minute.` };
   }
 }
 

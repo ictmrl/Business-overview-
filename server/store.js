@@ -108,7 +108,8 @@ export const DEFAULT_SETTINGS = {
   marketing: {
     anthropicApiKey: '', shareToken: '', radarEnabled: false,
     searchQueries: 'recommend a GCSE tutor\nlooking for a maths tutor for my child\nis a tutor worth it mock results\nonline tutor 11+ or KS2 recommendations',
-    searchSites: 'mumsnet.com\nnetmums.com\nreddit.com',
+    // Netmums and Reddit block Anthropic's search (December 2026), so only Mumsnet by default; the radar skips any site that blocks it.
+    searchSites: 'mumsnet.com',
     feedUrls: '',
     blockedSites: 'thestudentroom.co.uk\nreddit.com/r/GCSE\nreddit.com/r/6thForm\nreddit.com/r/alevel\nreddit.com/r/UKschools',
     groupLinks: '', signOffName: 'Matt', dailyDraftCap: 10, minScore: 3, monthlyBudgetUsd: 15,

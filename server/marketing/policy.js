@@ -221,3 +221,17 @@ export function validateTagInput(input = {}) {
 }
 
 export const conversionPercent = (scans, trials) => (scans > 0 ? Math.round((Math.min(trials, scans) / scans) * 100) : null);
+
+/** The sites Anthropic's web search refused because their owners block its crawler, from the API's error message; null for any other error. */
+export function blockedDomainsFromError(message) {
+  const m = String(message || '').match(/domains are not accessible to our user agent:\s*\[([^\]]*)\]/i);
+  if (!m) return null;
+  return m[1].split(',').map((d) => d.trim().replace(/^['"]|['"]$/g, '').toLowerCase()).filter(Boolean);
+}
+
+/** A short, readable version of an API error for the run's note (no JSON, no request id). */
+export function shortError(message) {
+  const text = String(message || '');
+  const inner = text.match(/"message"\s*:\s*"([^"]+)"/)?.[1] || text;
+  return inner.replace(/\s*Read more:.*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
