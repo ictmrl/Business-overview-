@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_BLOCKED_SITES, ageInDays, budgetReached, conversionPercent, draftProblems, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough,
   mentionsTutoring, normaliseSourceCode, normaliseUrl, parseFeed, parseGroupLinks, resolveRadarSettings, runSlotKey, searchPackLinks, splitLines,
-  suggestCode, tagLink, validateSharedPost, validateTagInput,
+  suggestCode, tagLink, validateSharedPost, validateTagInput, blockedDomainsFromError, shortError,
 } from './policy.js';
 
 test('splitLines trims, drops blanks and repeats', () => {
@@ -102,4 +102,12 @@ test('source tags: codes, links and validation', () => {
   assert.ok(validateTagInput({ label: 'X', channel: 'leaflet', code: 'Bad code!' }).error);
   assert.equal(conversionPercent(40, 3), 8);
   assert.equal(conversionPercent(0, 0), null);
+});
+
+test('blocked sites are read from the web search error, and errors are shortened', () => {
+  const err = `400 {"type":"error","error":{"type":"invalid_request_error","message":"The following domains are not accessible to our user agent: ['netmums.com', 'reddit.com']. Read more: https://support.anthropic.com/en/articles/8896518"},"request_id":"req_1"}`;
+  assert.deepEqual(blockedDomainsFromError(err), ['netmums.com', 'reddit.com']);
+  assert.equal(blockedDomainsFromError('429 rate limited'), null);
+  assert.equal(shortError(err), "The following domains are not accessible to our user agent: ['netmums.com', 'reddit.com'].");
+  assert.equal(shortError('Connection error.'), 'Connection error.');
 });

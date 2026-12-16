@@ -21,7 +21,7 @@ import { tasksRouter, tasksSummary, overdueTasks } from './tasks.js';
 import { pushRouter, checkForNotifications, badgeParts } from './push.js';
 import { cannedRouter } from './canned.js';
 import { marketingRouter, shareHandler } from './marketing/router.js';
-import { startRadarSchedule, testAnthropicKey } from './marketing/radar.js';
+import { startRadarSchedule, testAnthropicKey, clearUnreachableSites } from './marketing/radar.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const problems = hostedConfigProblems();
@@ -267,6 +267,7 @@ api.put('/settings/:section', async (req, res) => {
     if (req.params.section === 'email') await mail.disconnectEmail();
     if (req.params.section === 'stripe') resetStripeCache();
     if (req.params.section === 'costs') resetCostsCache();
+    if (req.params.section === 'marketing' && 'searchSites' in (req.body || {})) clearUnreachableSites();
     restartLoop();
     res.json({ ok: true, settings: getPublicSettings() });
   } catch (e) { res.status(400).json({ error: e.message }); }

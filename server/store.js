@@ -107,8 +107,10 @@ export const DEFAULT_SETTINGS = {
   // The Marketing tab: the lead radar (server/marketing/) and tracked links. Off until switched on, so nothing is spent by default.
   marketing: {
     anthropicApiKey: '', shareToken: '', radarEnabled: false,
-    searchQueries: 'recommend a GCSE tutor\nlooking for a maths tutor for my child\nis a tutor worth it mock results\nonline tutor 11+ or KS2 recommendations',
-    searchSites: 'mumsnet.com\nnetmums.com\nreddit.com',
+    // Aimed at Mumsnet's Tutoring, Secondary, Education and SEN boards and the 11+ forum, where parents ask for tutors most.
+    searchQueries: 'tutor recommendation Mumsnet Tutoring forum\nGCSE tutor needed Year 10 or Year 11\nmock results tutor help\n11+ tutor recommendation\nSEN or dyslexia tutor recommendation',
+    // Sites that allow Anthropic's search (Netmums and Reddit block it, December 2026). The radar skips any that turn out to block it.
+    searchSites: 'mumsnet.com\nelevenplusexams.co.uk\ngransnet.com\ndad.info',
     feedUrls: '',
     blockedSites: 'thestudentroom.co.uk\nreddit.com/r/GCSE\nreddit.com/r/6thForm\nreddit.com/r/alevel\nreddit.com/r/UKschools',
     groupLinks: '', signOffName: 'Matt', dailyDraftCap: 10, minScore: 3, monthlyBudgetUsd: 15,
@@ -152,6 +154,12 @@ const OLD_DEFAULT_QUERIES = {
   // Earlier defaults guessed an api.tutorise.uk host that doesn't exist.
   if (state.settings.stats.apiBaseUrl === 'https://api.tutorise.uk') state.settings.stats.apiBaseUrl = DEFAULT_SETTINGS.stats.apiBaseUrl;
   if (state.settings.uptime.urls === 'https://tutorise.uk\nhttps://api.tutorise.uk/health') state.settings.uptime.urls = DEFAULT_SETTINGS.uptime.urls;
+  // The lead radar's first defaults: Netmums and Reddit turned out to block Anthropic's search. Untouched saved values move to the new defaults.
+  const mkt = state.settings.marketing;
+  if (mkt) {
+    if (['mumsnet.com\nnetmums.com\nreddit.com', 'mumsnet.com'].includes(mkt.searchSites)) mkt.searchSites = DEFAULT_SETTINGS.marketing.searchSites;
+    if (mkt.searchQueries === 'recommend a GCSE tutor\nlooking for a maths tutor for my child\nis a tutor worth it mock results\nonline tutor 11+ or KS2 recommendations') mkt.searchQueries = DEFAULT_SETTINGS.marketing.searchQueries;
+  }
 }
 
 let saveTimer;
