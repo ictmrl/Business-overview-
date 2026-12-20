@@ -103,10 +103,14 @@ test('the feed watch sends only schoolwork threads to the model, keeps good ones
     const out = await radar.watchFeeds({ force: true });
     assert.equal(judged.length, 2, 'the Santa thread never reaches the model');
     assert.deepEqual(out, { found: 1, drafted: 1 });
-    assert.equal(radar.marketingState().leads.length, before + 1, 'only the thread worth a reply is queued');
+    const leads = radar.marketingState().leads;
+    assert.equal(leads.length, before + 2, 'both judged threads are kept');
+    assert.equal(leads.filter((l) => l.status === 'new').length >= 1, true);
+    assert.equal(leads.find((l) => l.title === 'Year 11 revision timetable').status, 'skipped', 'the low scorer is kept as skipped, with its reason');
     const st = radar.feedWatchStatus();
     assert.equal(st.looked, 3);
     assert.equal(st.matched, 2);
+    assert.equal(st.skipped, 1);
     judged.length = 0;
     await radar.watchFeeds({ force: true });
     assert.equal(judged.length, 0, 'each thread is looked at once');

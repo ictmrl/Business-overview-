@@ -253,7 +253,7 @@ export async function watchFeeds({ now = new Date(), force = false } = {}) {
   if (!force && !s.radarEnabled) return { found: 0, drafted: 0 };
   feedRunning = true;
   const m = mk(), w = feedWatch(), today = ukDate(now);
-  if (w.day !== today) Object.assign(w, { day: today, looked: 0, matched: 0, drafted: 0, overCap: 0 });
+  if (w.day !== today) Object.assign(w, { day: today, looked: 0, matched: 0, judged: 0, skipped: 0, drafted: 0, overCap: 0 });
   const seen = new Set(m.feedSeen ||= []);
   const known = new Set(m.leads.map((l) => l.url));
   let found = 0, drafted = 0;
@@ -273,9 +273,11 @@ export async function watchFeeds({ now = new Date(), force = false } = {}) {
         if (draftsLeftToday(s.dailyDraftCap, draftedToday(now)) <= 0 || budgetReached(spentThisMonth(now), s.monthlyBudgetUsd)) { w.overCap += 1; continue; }
         try {
           const a = await assessPost({ ...c, text: c.summary }, s, s.minScore);
-          // Only threads worth a reply are kept; the rest are just marked seen.
-          if (a.score < s.minScore) continue;
+          // Every judged thread is kept, so the judgement can be checked: below the minimum it goes to "Done, dismissed and skipped" with its score
+          // and reason, where "Draft a reply" still works. Leads are deleted after 30 days like any other.
           addLead(c, a, s.minScore, now);
+          w.judged = (w.judged || 0) + 1;
+          if (a.score < s.minScore) { w.skipped = (w.skipped || 0) + 1; continue; }
           found += 1;
           if (a.draft) { drafted += 1; w.drafted += 1; }
         } catch (e) { errors.push(shortError(e.message)); seen.delete(c.url); m.feedSeen.pop(); }
@@ -405,7 +407,7 @@ export async function draftLead(id, newText) {
   if (text) lead.postText = text;
   if (!lead.postText && !lead.summary) return { error: 'Paste the post’s text first, so the reply fits what they asked.' };
   try {
-    const a = await assessPost({ site: lead.site, url: lead.url, title: lead.title, summary: lead.summary, text: lead.postText }, s, lead.source === 'shared' ? 1 : s.minScore);
+    const a = await assessPost({ site: lead.site, url: lead.url, title: lead.title, summary: lead.summary, text: lead.postText }, s, 1); // you chose this thread, so it's drafted whatever its score (still never for a pupil or a "no sellers" post)
     Object.assign(lead, { score: a.score, scoreReason: a.reason, summary: lead.summary || a.summary, draft: a.draft, status: a.draft || lead.source === 'shared' ? 'new' : 'skipped' });
     if (lead.source === 'shared' && lead.postText) lead.title = firstLine(lead.postText);
     save();
