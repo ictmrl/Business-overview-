@@ -76,3 +76,42 @@ test('when every site blocks the search, the run says so plainly', async () => {
   assert.match(out.note, /None of the sites in Settings → Marketing can be searched/);
   radar.setClientForTests(null);
 });
+
+test('the feed watch sends only schoolwork threads to the model, keeps good ones, and looks at each thread once', async () => {
+  radar.clearUnreachableSites();
+  updateSection('marketing', { feedUrls: 'https://www.mumsnet.com/talk/feed', dailyDraftCap: 10, minScore: 3 });
+  const rss = `<rss><channel>
+    <item><title>Year 5 DC hates maths</title><link>https://www.mumsnet.com/talk/tutoring/5609988-year-5-dc-hates-maths</link><pubDate>${new Date().toUTCString()}</pubDate><description>DC has started to hate maths. Any websites or books?</description></item>
+    <item><title>To not let DH come to Santa?</title><link>https://www.mumsnet.com/talk/am_i_being_unreasonable/5611637-santa</link><pubDate>${new Date().toUTCString()}</pubDate><description>AIBU</description></item>
+    <item><title>Year 11 revision timetable</title><link>https://www.mumsnet.com/talk/secondary/5611700-revision</link><pubDate>${new Date().toUTCString()}</pubDate><description>Sharing our timetable</description></item>
+  </channel></rss>`;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(rss, { status: 200 });
+  const judged = [];
+  radar.setClientForTests({
+    messages: {
+      create: async (req) => {
+        judged.push(req.messages[0].content);
+        const good = req.messages[0].content.includes('hates maths');
+        return { model: 'claude-sonnet-5-5', usage: { input_tokens: 500, output_tokens: 100 }, stop_reason: 'end_turn',
+          content: [{ type: 'text', text: JSON.stringify({ whoIsAsking: 'parent_or_carer', posterAsksNoSellers: false, reason: good ? 'Child struggling, parent asking for help.' : 'Sharing, not asking.', score: good ? 4 : 2, summary: 's', draft: good ? 'I’m Matt, I run Tutorise…' : '' }) }] };
+      },
+    },
+  });
+  try {
+    const before = radar.marketingState().leads.length;
+    const out = await radar.watchFeeds({ force: true });
+    assert.equal(judged.length, 2, 'the Santa thread never reaches the model');
+    assert.deepEqual(out, { found: 1, drafted: 1 });
+    assert.equal(radar.marketingState().leads.length, before + 1, 'only the thread worth a reply is queued');
+    const st = radar.feedWatchStatus();
+    assert.equal(st.looked, 3);
+    assert.equal(st.matched, 2);
+    judged.length = 0;
+    await radar.watchFeeds({ force: true });
+    assert.equal(judged.length, 0, 'each thread is looked at once');
+  } finally {
+    globalThis.fetch = realFetch;
+    radar.setClientForTests(null);
+  }
+});

@@ -182,7 +182,9 @@ export function renderMarketingView(el, { api, toast, $, $$, esc, getSnap }) {
       data.unreachable?.length ? `<a href="#settings/marketing" class="status warning" style="text-decoration:none" title="These sites block Anthropic’s search, so the radar skips them. Saving the site list tries them again.">Can’t search ${esc(data.unreachable.join(', '))}</a>` : '',
     ].join('');
     const last = data.runs[0];
-    $('#m-last', el).textContent = data.running ? 'A run is going now…' : last ? `Last run ${when(last.startedAt)}: ${last.finishedAt ? `${last.found} new, ${last.drafted} drafted.` : 'still running.'}${last.note ? ' ' + last.note : ''}` : 'It hasn’t run yet.';
+    const fw = data.feedWatch;
+    const feedLine = fw && fw.feeds ? ` Feeds: ${s.radarEnabled ? 'checked every 15 minutes' : 'checked on Run now'}${fw.lastCheckAt ? `, last ${when(fw.lastCheckAt)}` : ''}; today ${fw.looked} new threads seen, ${fw.matched} about school, ${fw.drafted} drafted${fw.overCap ? `, ${fw.overCap} let go over the daily limit` : ''}.${fw.lastError ? ` Problem: ${fw.lastError}` : ''}` : '';
+    $('#m-last', el).textContent = (data.running ? 'A run is going now…' : last ? `Last run ${when(last.startedAt)}: ${last.finishedAt ? `${last.found} new, ${last.drafted} drafted.` : 'still running.'}${last.note ? ' ' + last.note : ''}` : 'It hasn’t run yet.') + feedLine;
     $('#m-pack', el).innerHTML = data.searchPack.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener" style="display:block;padding:7px 2px;border-bottom:1px solid var(--border);font-weight:600">${esc(l.name)} ↗</a>`).join('');
     const queue = data.leads.filter((l) => l.status === 'new').sort((a, b) => b.score - a.score || b.createdAt.localeCompare(a.createdAt));
     const done = data.leads.filter((l) => l.status !== 'new');

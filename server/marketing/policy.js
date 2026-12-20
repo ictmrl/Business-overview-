@@ -126,8 +126,18 @@ export function parseFeed(xml) {
   return items;
 }
 
-const FEED_KEYWORDS = ['tutor', 'tuition', 'tutoring', 'revision help', 'mock', '11+', 'eleven plus', 'gcse', 'sats', 'struggling with maths', 'catch up'];
-export const mentionsTutoring = (text) => { const t = String(text).toLowerCase(); return FEED_KEYWORDS.some((k) => t.includes(k)); };
+// Words that make a feed thread worth a model's time: tutoring, school subjects, year groups, exams. Wide on purpose ("Year 5 DC hates maths" names no
+// tutor), because the model's score then sorts out what is really a parent asking for help. Most of a busy forum's threads don't match, so they cost nothing.
+const SCHOOLWORK_PATTERN = new RegExp([
+  'tutor', 'tuition', 'maths?\\b', 'english\\b', 'reading\\b', 'spelling', 'phonics', 'homework', 'times tables',
+  '\\bks[1-4]\\b', 'key stage', '\\bsats\\b', '\\bgcses?\\b', '\\ba[ -]?levels?\\b', '11\\s?\\+', 'eleven plus', '\\bmocks?\\b', 'revision', '\\bexams?\\b',
+  'dyslexi', 'dyscalculi', '\\byear ([1-9]|1[0-3])\\b', '\\by([1-9]|1[0-3])\\b', 'falling behind', "parents'? evening", 'school report',
+].join('|'), 'i');
+export const mentionsSchoolwork = (text) => SCHOOLWORK_PATTERN.test(String(text));
+export const mentionsTutoring = mentionsSchoolwork;
+
+export const FEED_SEEN_LIMIT = 2000;
+export const FEED_CHECK_MINUTES = 15;
 
 /** One-tap searches for the sites no tool may read, then the user's own groups. */
 export function searchPackLinks(groups) {

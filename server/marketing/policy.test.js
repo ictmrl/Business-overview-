@@ -62,6 +62,11 @@ test('parseFeed reads RSS and Atom', () => {
   assert.equal(parseFeed(atom)[0].url, 'https://x.com/t/2');
   assert.equal(mentionsTutoring('Any maths TUTOR in Truro?'), true);
   assert.equal(mentionsTutoring('Best slow cooker?'), false);
+  // Wide enough for the threads parents actually write, which rarely say "tutor".
+  for (const t of ['Year 5 DC hates maths', 'DS (Y10) predicted 3 in GCSE', 'Mock results are in', '11+ prep advice', 'Dyslexia and spelling', 'How to move from 2 to a 5 foundation maths GCSE'])
+    assert.equal(mentionsTutoring(t), true, t);
+  for (const t of ['Returning to work after having children', 'To not let DH come to Santa?', 'Porn on top rack at corner shop', 'Mathsy jumper?', '21 month old clingy'])
+    assert.equal(mentionsTutoring(t), false, t);
 });
 
 test('group links and the search pack', () => {

@@ -4,7 +4,7 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { getSettings, save } from '../store.js';
 import { LEAD_STATUSES, normaliseSourceCode, searchPackLinks, tagLink, validateTagInput } from './policy.js';
-import { addSharedLead, draftLead, isRunning, marketingState, radarDraftsToday, radarSettings, runRadar, spentThisMonth, unreachableSites } from './radar.js';
+import { addSharedLead, draftLead, feedWatchStatus, isRunning, marketingState, radarDraftsToday, radarSettings, runRadar, spentThisMonth, unreachableSites } from './radar.js';
 
 export function marketingRouter() {
   const r = express.Router();
@@ -23,6 +23,7 @@ export function marketingRouter() {
       searchPack: searchPackLinks(s.groupLinks),
       tags: m.tags,
       unreachable: unreachableSites(),
+      feedWatch: feedWatchStatus(),
     });
   });
 
