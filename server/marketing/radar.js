@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { getState, getSettings, save } from '../store.js';
 import {
-  LEAD_RETENTION_DAYS, MAX_LEADS, MAX_SEARCHES_PER_QUERY, budgetReached, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough, mentionsTutoring,
+  FEED_CHECK_MINUTES, FEED_SEEN_LIMIT, LEAD_RETENTION_DAYS, MAX_LEADS, MAX_SEARCHES_PER_QUERY, budgetReached, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough, mentionsTutoring,
   normaliseUrl, parseFeed, resolveRadarSettings, runSlotKey, siteOf, ukDate, ukMonth, validateSharedPost, blockedDomainsFromError, shortError,
 } from './policy.js';
 
@@ -229,12 +229,66 @@ async function readOneFeed(feedUrl, s, now) {
   const res = await fetch(feedUrl, { headers: { 'User-Agent': 'TutoriseHQ-LeadRadar/1.0', Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(FEED_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Feed answered ${res.status}`);
   const out = [];
-  for (const item of parseFeed(await res.text()).slice(0, 30)) {
+  for (const item of parseFeed(await res.text()).slice(0, 100)) {
     const url = normaliseUrl(item.url);
-    if (!url || isBlockedUrl(url, s.blockedSites) || !isFreshEnough(item.published, now) || !mentionsTutoring(`${item.title} ${item.summary}`)) continue;
-    out.push({ source: 'feed', url, site: siteOf(url) || 'feed', title: item.title.slice(0, 300), summary: item.summary.slice(0, 600) });
+    if (!url || isBlockedUrl(url, s.blockedSites) || !isFreshEnough(item.published, now)) continue;
+    out.push({
+      candidate: { source: 'feed', url, site: siteOf(url) || 'feed', title: item.title.slice(0, 300), summary: item.summary.slice(0, 1200) },
+      matches: mentionsTutoring(`${item.title} ${item.summary}`),
+    });
   }
   return out;
+}
+
+// ---- Feeds, watched every 15 minutes. A busy forum's feed only holds its newest threads (Mumsnet's covers about half an hour), so twice a day would
+// miss nearly everything. Reading a feed costs nothing; only threads that mention schoolwork go to the model, and each thread is looked at once.
+
+let feedRunning = false;
+const feedWatch = () => (mk().feedWatch ||= { lastCheckAt: null, lastError: null, day: null, looked: 0, matched: 0, drafted: 0, overCap: 0 });
+export const feedWatchStatus = () => ({ ...feedWatch(), feeds: radarSettings().feedUrls.length });
+
+export async function watchFeeds({ now = new Date(), force = false } = {}) {
+  const s = radarSettings();
+  if (feedRunning || !s.feedUrls.length || !getSettings().marketing.anthropicApiKey) return { found: 0, drafted: 0 };
+  if (!force && !s.radarEnabled) return { found: 0, drafted: 0 };
+  feedRunning = true;
+  const m = mk(), w = feedWatch(), today = ukDate(now);
+  if (w.day !== today) Object.assign(w, { day: today, looked: 0, matched: 0, drafted: 0, overCap: 0 });
+  const seen = new Set(m.feedSeen ||= []);
+  const known = new Set(m.leads.map((l) => l.url));
+  let found = 0, drafted = 0;
+  const errors = [];
+  try {
+    for (const f of s.feedUrls) {
+      let items;
+      try { items = await readOneFeed(f, s, now); }
+      catch (e) { errors.push(`${siteOf(f) || f}: ${shortError(e.message)}`); continue; }
+      for (const { candidate: c, matches } of items) {
+        if (seen.has(c.url) || known.has(c.url)) continue;
+        seen.add(c.url); m.feedSeen.push(c.url);
+        w.looked += 1;
+        if (!matches) continue;
+        w.matched += 1;
+        // Over today's draft limit or the budget, a thread is let go rather than queued unjudged: the feed brings plenty, and a queue of unjudged threads is noise.
+        if (draftsLeftToday(s.dailyDraftCap, draftedToday(now)) <= 0 || budgetReached(spentThisMonth(now), s.monthlyBudgetUsd)) { w.overCap += 1; continue; }
+        try {
+          const a = await assessPost({ ...c, text: c.summary }, s, s.minScore);
+          // Only threads worth a reply are kept; the rest are just marked seen.
+          if (a.score < s.minScore) continue;
+          addLead(c, a, s.minScore, now);
+          found += 1;
+          if (a.draft) { drafted += 1; w.drafted += 1; }
+        } catch (e) { errors.push(shortError(e.message)); seen.delete(c.url); m.feedSeen.pop(); }
+      }
+    }
+  } finally {
+    if (m.feedSeen.length > FEED_SEEN_LIMIT) m.feedSeen.splice(0, m.feedSeen.length - FEED_SEEN_LIMIT);
+    w.lastCheckAt = new Date().toISOString();
+    w.lastError = errors.length ? [...new Set(errors)].join(' ') : null;
+    feedRunning = false;
+    save();
+  }
+  return { found, drafted };
 }
 
 // ---- Leads
@@ -289,13 +343,15 @@ export async function runRadar({ trigger, slotKey = null, now = new Date() }) {
     }
     const cantSearch = s.searchSites.map((x) => domainsOf([x])[0]).filter((d) => unreachable()[d]);
     if (cantSearch.length) notes.push(`Skipped ${[...new Set(cantSearch)].join(', ')}: ${cantSearch.length === 1 ? 'that site blocks' : 'those sites block'} Anthropic’s search.`);
-    for (const f of s.feedUrls) {
-      try { candidates.push(...(await readOneFeed(f, s, now))); }
-      catch (e) { notes.push(`A feed couldn’t be read (${siteOf(f) || f}).`); }
+    // Feeds are watched every 15 minutes on their own (watchFeeds); a manual run checks them too, so "Run now" shows everything.
+    if (trigger === 'manual') {
+      const f = await watchFeeds({ now, force: true });
+      run.found += f.found; run.drafted += f.drafted;
+      if (feedWatch().lastError) notes.push(`A feed couldn’t be read: ${feedWatch().lastError}`);
     }
     const known = new Set(m.leads.map((l) => l.url));
     const fresh = [...new Map(candidates.map((c) => [c.url, c])).values()].filter((c) => !known.has(c.url));
-    run.found = fresh.length;
+    run.found += fresh.length;
     let left = draftsLeftToday(s.dailyDraftCap, draftedToday(now));
     for (const c of fresh) {
       if (left <= 0 || budgetReached(spentThisMonth(now), s.monthlyBudgetUsd)) {
@@ -380,4 +436,10 @@ export function startRadarSchedule() {
   timer = setInterval(tick, 10 * 60_000);
   timer.unref?.();
   setTimeout(tick, 60_000).unref?.();
+  clearInterval(feedTimer);
+  const feedTick = () => watchFeeds().then((o) => { if (o.found) console.log(`Lead radar feeds: ${o.found} new, ${o.drafted} drafted`); }).catch((e) => console.error('Feed watch failed', e));
+  feedTimer = setInterval(feedTick, FEED_CHECK_MINUTES * 60_000);
+  feedTimer.unref?.();
+  setTimeout(feedTick, 90_000).unref?.();
 }
+let feedTimer;

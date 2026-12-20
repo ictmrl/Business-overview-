@@ -111,7 +111,8 @@ export const DEFAULT_SETTINGS = {
     searchQueries: 'tutor recommendation Mumsnet Tutoring forum\nGCSE tutor needed Year 10 or Year 11\nmock results tutor help\n11+ tutor recommendation\nSEN or dyslexia tutor recommendation',
     // Sites that allow Anthropic's search (Netmums and Reddit block it, December 2026). The radar skips any that turn out to block it.
     searchSites: 'mumsnet.com\nelevenplusexams.co.uk\ngransnet.com\ndad.info',
-    feedUrls: '',
+    // Mumsnet's feed of its newest threads across every board, checked every 15 minutes (it only holds the last half hour or so).
+    feedUrls: 'https://www.mumsnet.com/talk/feed',
     blockedSites: 'thestudentroom.co.uk\nreddit.com/r/GCSE\nreddit.com/r/6thForm\nreddit.com/r/alevel\nreddit.com/r/UKschools',
     groupLinks: '', signOffName: 'Matt', dailyDraftCap: 10, minScore: 3, monthlyBudgetUsd: 15,
     priceOneSubject: 19.99, priceTwoSubjects: 34.99, trialDays: 14, siteUrl: 'https://tutorise.uk',
@@ -158,6 +159,7 @@ const OLD_DEFAULT_QUERIES = {
   const mkt = state.settings.marketing;
   if (mkt) {
     if (['mumsnet.com\nnetmums.com\nreddit.com', 'mumsnet.com'].includes(mkt.searchSites)) mkt.searchSites = DEFAULT_SETTINGS.marketing.searchSites;
+    if (mkt.feedUrls === '') mkt.feedUrls = DEFAULT_SETTINGS.marketing.feedUrls;
     if (mkt.searchQueries === 'recommend a GCSE tutor\nlooking for a maths tutor for my child\nis a tutor worth it mock results\nonline tutor 11+ or KS2 recommendations') mkt.searchQueries = DEFAULT_SETTINGS.marketing.searchQueries;
   }
 }
