@@ -1,6 +1,7 @@
 // Local persistence: settings (secrets encrypted at rest), user account,
 // passkeys and uptime history. Everything lives in ~/.tutorise-dashboard
 // (override with TUTORISE_DASH_DATA) so nothing sensitive sits in the repo.
+import { DEFAULT_SEARCH_PACK } from './marketing/policy.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -114,6 +115,8 @@ export const DEFAULT_SETTINGS = {
     // Mumsnet's feed of its newest threads across every board, checked every 15 minutes (it only holds the last half hour or so).
     feedUrls: 'https://www.mumsnet.com/talk/feed',
     blockedSites: 'thestudentroom.co.uk\nreddit.com/r/GCSE\nreddit.com/r/6thForm\nreddit.com/r/alevel\nreddit.com/r/UKschools',
+    // The Marketing tab's one-tap search pack, one "Name | address" per line (server/marketing/policy.js DEFAULT_SEARCH_PACK).
+    searchPack: DEFAULT_SEARCH_PACK,
     groupLinks: '', signOffName: 'Matt', dailyDraftCap: 10, minScore: 3, monthlyBudgetUsd: 15,
     priceOneSubject: 19.99, priceTwoSubjects: 34.99, trialDays: 14, siteUrl: 'https://tutorise.uk',
   },

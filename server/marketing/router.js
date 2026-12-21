@@ -20,7 +20,7 @@ export function marketingRouter() {
       running: isRunning(),
       spent: spentThisMonth(),
       draftsToday: radarDraftsToday(),
-      searchPack: searchPackLinks(s.groupLinks),
+      searchPack: searchPackLinks(s.groupLinks, s.searchPack),
       tags: m.tags,
       unreachable: unreachableSites(),
       feedWatch: feedWatchStatus(),

@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { getState, getSettings, save } from '../store.js';
 import {
-  FEED_CHECK_MINUTES, FEED_SEEN_LIMIT, LEAD_RETENTION_DAYS, MAX_LEADS, MAX_SEARCHES_PER_QUERY, budgetReached, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough, mentionsTutoring,
+  FEED_CHECK_MINUTES, FEED_SEEN_LIMIT, feedThreadMatches, LEAD_RETENTION_DAYS, MAX_LEADS, MAX_SEARCHES_PER_QUERY, budgetReached, draftsLeftToday, extractJsonArray, isBlockedUrl, isFreshEnough, mentionsTutoring,
   normaliseUrl, parseFeed, resolveRadarSettings, runSlotKey, siteOf, ukDate, ukMonth, validateSharedPost, blockedDomainsFromError, shortError,
 } from './policy.js';
 
@@ -116,10 +116,11 @@ function replyRules(s) {
 }
 const SCORING_GUIDE = [
   'HOW TO SCORE THE POST (1 to 5)',
-  '5: a parent or carer asking now for a tutor, a tutoring recommendation or online help for their child.',
-  '4: a parent or carer asking whether tutoring is worth it, what it costs, or how to help a child who is struggling or has poor mock results.',
-  '3: a parent or carer discussing their child’s schoolwork or exams where a short, helpful mention of a tutor would be welcome.',
-  '2: loosely related.',
+  'Score how welcome a short, genuinely helpful reply that mentions an online tutor would be. Parents rarely ask for a tutor in so many words: a parent worried about a child’s learning IS the audience.',
+  '5: a parent or carer asking for a tutor, tutoring recommendations, or online help or resources for their child’s learning.',
+  '4: a parent or carer worried about their child’s progress, confidence or enjoyment in a school subject (falling behind, hates maths, struggling with reading, poor mock or SATs results, 11+ or GCSE worries), or asking whether tutoring is worth it or what it costs.',
+  '3: a parent or carer discussing their child’s schoolwork, homework, revision, exams or a school that isn’t helping, where a helpful mention of a tutor would be welcome.',
+  '2: about school but not about learning (uniform, school places, term dates, friendships, behaviour, staff), or about the parent’s own studies or career.',
   '1: not relevant, written by a pupil, a teacher or tutor advertising, or a business. A pupil (anyone who seems under 18) always scores 1 and gets no draft.',
   'If the poster asks tutors, businesses or sellers not to reply (for example "please don’t reply if you are a tutor selling your services"), set posterAsksNoSellers to true: no draft is written, whatever the score.',
 ].join('\n');
@@ -234,7 +235,7 @@ async function readOneFeed(feedUrl, s, now) {
     if (!url || isBlockedUrl(url, s.blockedSites) || !isFreshEnough(item.published, now)) continue;
     out.push({
       candidate: { source: 'feed', url, site: siteOf(url) || 'feed', title: item.title.slice(0, 300), summary: item.summary.slice(0, 1200) },
-      matches: mentionsTutoring(`${item.title} ${item.summary}`),
+      matches: feedThreadMatches(item),
     });
   }
   return out;
@@ -253,7 +254,7 @@ export async function watchFeeds({ now = new Date(), force = false } = {}) {
   if (!force && !s.radarEnabled) return { found: 0, drafted: 0 };
   feedRunning = true;
   const m = mk(), w = feedWatch(), today = ukDate(now);
-  if (w.day !== today) Object.assign(w, { day: today, looked: 0, matched: 0, judged: 0, skipped: 0, drafted: 0, overCap: 0 });
+  if (w.day !== today) Object.assign(w, { day: today, looked: 0, matched: 0, judged: 0, skipped: 0, irrelevant: 0, drafted: 0, overCap: 0 });
   const seen = new Set(m.feedSeen ||= []);
   const known = new Set(m.leads.map((l) => l.url));
   let found = 0, drafted = 0;
@@ -275,8 +276,10 @@ export async function watchFeeds({ now = new Date(), force = false } = {}) {
           const a = await assessPost({ ...c, text: c.summary }, s, s.minScore);
           // Every judged thread is kept, so the judgement can be checked: below the minimum it goes to "Done, dismissed and skipped" with its score
           // and reason, where "Draft a reply" still works. Leads are deleted after 30 days like any other.
-          addLead(c, a, s.minScore, now);
           w.judged = (w.judged || 0) + 1;
+          // Not relevant at all (score 1: not about a child's learning, a pupil, a business, or "no sellers"): counted, not kept, so Skipped stays useful.
+          if (a.score <= 1) { w.irrelevant = (w.irrelevant || 0) + 1; continue; }
+          addLead(c, a, s.minScore, now);
           if (a.score < s.minScore) { w.skipped = (w.skipped || 0) + 1; continue; }
           found += 1;
           if (a.draft) { drafted += 1; w.drafted += 1; }

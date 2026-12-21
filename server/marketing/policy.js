@@ -121,7 +121,8 @@ export function parseFeed(xml) {
     if (!url) { const href = b.match(/<link[^>]*href=["']([^"']+)["']/i); url = href ? decode(href[1]) : ''; }
     const published = stripTags(tag(b, 'pubDate') ?? tag(b, 'published') ?? tag(b, 'updated') ?? '') || null;
     const summary = stripTags(tag(b, 'description') ?? tag(b, 'summary') ?? tag(b, 'content') ?? '').slice(0, 1200);
-    if (title && url) items.push({ title, url, published, summary });
+    const category = stripTags(tag(b, 'category') ?? '') || null;
+    if (title && url) items.push({ title, url, published, summary, category });
   }
   return items;
 }
@@ -134,27 +135,49 @@ const SCHOOLWORK_PATTERN = new RegExp([
   'dyslexi', 'dyscalculi', '\\byear ([1-9]|1[0-3])\\b', '\\by([1-9]|1[0-3])\\b', 'falling behind', "parents'? evening", 'school report',
 ].join('|'), 'i');
 export const mentionsSchoolwork = (text) => SCHOOLWORK_PATTERN.test(String(text));
+
+// Forum boards about children's education (Mumsnet's Education, Primary, Secondary, Tutoring, SEN, Home education, Teenagers and similar), by the
+// feed item's category or the board in its address. A school word on these boards is worth a look.
+const SCHOOL_BOARD = /education|tutor|primary|secondary|school|special.?(educational|needs)|\bsen\b|send\b|home.?ed|11.?plus|eleven|exam|teen|gcse|sats/i;
+export function isSchoolBoard(category, url) {
+  let board = '';
+  try { board = new URL(url).pathname.split('/')[2] || ''; } catch {}
+  return SCHOOL_BOARD.test(String(category || '')) || SCHOOL_BOARD.test(board.replace(/_/g, ' '));
+}
+
+// On any other board (AIBU, relationships, money…) school words are mostly passing mentions ("year 2", "reading"), so only clear signs of a parent
+// looking for learning help count there.
+const STRONG_PATTERN = /tutor|tuition|11\s?\+|eleven plus|\bgcses?\b|\bsats\b|\bmocks?\b|\ba[ -]?levels?\b|dyslexi|dyscalculi|falling behind|struggling (with|at) (maths|english|reading|spelling|school)|hates? (maths|reading|school)/i;
+
+/** Should a feed thread go to the model? School words on a school board, or strong signs anywhere else. */
+export function feedThreadMatches(item) {
+  const text = `${item.title} ${item.summary}`;
+  if (isSchoolBoard(item.category, item.url)) return mentionsSchoolwork(text) || STRONG_PATTERN.test(text);
+  return STRONG_PATTERN.test(text);
+}
 export const mentionsTutoring = mentionsSchoolwork;
 
 export const FEED_SEEN_LIMIT = 2000;
 export const FEED_CHECK_MINUTES = 15;
 
-/** One-tap searches for the sites no tool may read, then the user's own groups. */
-export function searchPackLinks(groups) {
-  const q = encodeURIComponent;
-  return [
-    { name: 'Facebook posts: tutor recommendation', url: `https://www.facebook.com/search/posts/?q=${q('tutor recommendation')}` },
-    { name: 'Facebook posts: maths tutor', url: `https://www.facebook.com/search/posts/?q=${q('maths tutor')}` },
-    { name: 'Facebook posts: GCSE tutor', url: `https://www.facebook.com/search/posts/?q=${q('GCSE tutor')}` },
-    { name: 'Nextdoor: tutor', url: `https://nextdoor.co.uk/search/posts/?query=${q('tutor')}` },
-    { name: 'Google, last week: Mumsnet tutor threads', url: `https://www.google.com/search?q=${q('site:mumsnet.com tutor')}&tbs=qdr:w` },
-    { name: 'Google, last week: parents asking for a tutor', url: `https://www.google.com/search?q=${q('"recommend a tutor" OR "looking for a tutor" UK')}&tbs=qdr:w` },
-    { name: 'Mumsnet Tutoring forum: newest threads', url: 'https://www.mumsnet.com/talk/tutoring' },
-    { name: 'Google, last week: Netmums tutor threads', url: `https://www.google.com/search?q=${q('site:netmums.com tutor')}&tbs=qdr:w` },
-    { name: 'Google, last week: Reddit UK parents and tutors', url: `https://www.google.com/search?q=${q('site:reddit.com tutor (UKParenting OR "my son" OR "my daughter")')}&tbs=qdr:w` },
-    { name: 'Gumtree: tutor wanted', url: `https://www.gumtree.com/search?q=${q('tutor wanted')}` },
-    ...groups,
-  ];
+/** The search pack's starting list, one "Name | address" per line; editable in Settings → Marketing. */
+export const DEFAULT_SEARCH_PACK = [
+  `Facebook posts: tutor recommendation | https://www.facebook.com/search/posts/?q=${encodeURIComponent('tutor recommendation')}`,
+  `Facebook posts: maths tutor | https://www.facebook.com/search/posts/?q=${encodeURIComponent('maths tutor')}`,
+  `Facebook posts: GCSE tutor | https://www.facebook.com/search/posts/?q=${encodeURIComponent('GCSE tutor')}`,
+  // Nextdoor only shows your own neighbourhood, and its search links fall back to the US site; open the UK site signed in and search "tutor".
+  'Nextdoor UK: your neighbourhood (search “tutor”) | https://nextdoor.co.uk/',
+  'Mumsnet Tutoring forum: newest threads | https://www.mumsnet.com/talk/tutoring',
+  `Google, last week: Mumsnet tutor threads | https://www.google.com/search?q=${encodeURIComponent('site:mumsnet.com tutor')}&tbs=qdr:w`,
+  `Google, last week: parents asking for a tutor | https://www.google.com/search?q=${encodeURIComponent('"recommend a tutor" OR "looking for a tutor" UK')}&tbs=qdr:w`,
+  `Google, last week: Netmums tutor threads | https://www.google.com/search?q=${encodeURIComponent('site:netmums.com tutor')}&tbs=qdr:w`,
+  `Google, last week: Reddit UK parents and tutors | https://www.google.com/search?q=${encodeURIComponent('site:reddit.com tutor (UKParenting OR "my son" OR "my daughter")')}&tbs=qdr:w`,
+  `Gumtree: tutor wanted | https://www.gumtree.com/search?q=${encodeURIComponent('tutor wanted')}`,
+].join('\n');
+
+/** The search pack: the saved list (Settings → Marketing → Search pack), then the user's own groups. */
+export function searchPackLinks(groups, packText = DEFAULT_SEARCH_PACK) {
+  return [...parseGroupLinks(packText), ...groups];
 }
 
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -168,6 +191,8 @@ export function resolveRadarSettings(m = {}) {
     feedUrls: splitLines(m.feedUrls).filter(isHttpsUrl),
     blockedSites: splitLines(m.blockedSites),
     groupLinks: parseGroupLinks(m.groupLinks),
+    // Emptied and saved = the starting list again.
+    searchPack: typeof m.searchPack === 'string' && m.searchPack.trim() ? m.searchPack : DEFAULT_SEARCH_PACK,
     signOffName: String(m.signOffName || '').trim().slice(0, 40) || 'Matt',
     dailyDraftCap: Math.round(clamp(m.dailyDraftCap, 0, 50, 10)),
     minScore: Math.round(clamp(m.minScore, 1, 5, 3)),
