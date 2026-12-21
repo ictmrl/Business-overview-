@@ -82,6 +82,7 @@ test('the feed watch sends only schoolwork threads to the model, keeps good ones
   updateSection('marketing', { feedUrls: 'https://www.mumsnet.com/talk/feed', dailyDraftCap: 10, minScore: 3 });
   const rss = `<rss><channel>
     <item><title>Year 5 DC hates maths</title><link>https://www.mumsnet.com/talk/tutoring/5609988-year-5-dc-hates-maths</link><pubDate>${new Date().toUTCString()}</pubDate><description>DC has started to hate maths. Any websites or books?</description></item>
+    <item><title>Primary school uniform prices</title><link>https://www.mumsnet.com/talk/primary/5611701-uniform</link><pubDate>${new Date().toUTCString()}</pubDate><description>Why is year 3 uniform so dear?</description></item>
     <item><title>To not let DH come to Santa?</title><link>https://www.mumsnet.com/talk/am_i_being_unreasonable/5611637-santa</link><pubDate>${new Date().toUTCString()}</pubDate><description>AIBU</description></item>
     <item><title>Year 11 revision timetable</title><link>https://www.mumsnet.com/talk/secondary/5611700-revision</link><pubDate>${new Date().toUTCString()}</pubDate><description>Sharing our timetable</description></item>
   </channel></rss>`;
@@ -93,6 +94,8 @@ test('the feed watch sends only schoolwork threads to the model, keeps good ones
       create: async (req) => {
         judged.push(req.messages[0].content);
         const good = req.messages[0].content.includes('hates maths');
+        if (req.messages[0].content.includes('uniform')) return { model: 'claude-sonnet-5-5', usage: { input_tokens: 500, output_tokens: 50 }, stop_reason: 'end_turn',
+          content: [{ type: 'text', text: JSON.stringify({ whoIsAsking: 'parent_or_carer', posterAsksNoSellers: false, reason: 'About uniform, not learning.', score: 1, summary: 's', draft: '' }) }] };
         return { model: 'claude-sonnet-5-5', usage: { input_tokens: 500, output_tokens: 100 }, stop_reason: 'end_turn',
           content: [{ type: 'text', text: JSON.stringify({ whoIsAsking: 'parent_or_carer', posterAsksNoSellers: false, reason: good ? 'Child struggling, parent asking for help.' : 'Sharing, not asking.', score: good ? 4 : 2, summary: 's', draft: good ? 'I’m Matt, I run Tutorise…' : '' }) }] };
       },
@@ -101,16 +104,17 @@ test('the feed watch sends only schoolwork threads to the model, keeps good ones
   try {
     const before = radar.marketingState().leads.length;
     const out = await radar.watchFeeds({ force: true });
-    assert.equal(judged.length, 2, 'the Santa thread never reaches the model');
+    assert.equal(judged.length, 3, 'the Santa thread never reaches the model');
     assert.deepEqual(out, { found: 1, drafted: 1 });
     const leads = radar.marketingState().leads;
-    assert.equal(leads.length, before + 2, 'both judged threads are kept');
+    assert.equal(leads.length, before + 2, 'the two school-learning threads are kept; the irrelevant uniform one is not');
     assert.equal(leads.filter((l) => l.status === 'new').length >= 1, true);
     assert.equal(leads.find((l) => l.title === 'Year 11 revision timetable').status, 'skipped', 'the low scorer is kept as skipped, with its reason');
     const st = radar.feedWatchStatus();
-    assert.equal(st.looked, 3);
-    assert.equal(st.matched, 2);
+    assert.equal(st.looked, 4);
+    assert.equal(st.matched, 3);
     assert.equal(st.skipped, 1);
+    assert.equal(st.irrelevant, 1);
     judged.length = 0;
     await radar.watchFeeds({ force: true });
     assert.equal(judged.length, 0, 'each thread is looked at once');
