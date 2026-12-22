@@ -202,7 +202,7 @@ function recordDaily(out) {
   // Fill in subscriber history from local snapshots when the source has none.
   if (out.subscribers && !out.subscribers.history?.length && out.sources.stats?.state !== 'demo') {
     out.subscribers.history = Object.entries(st.daily).sort(([x], [y]) => x.localeCompare(y))
-      .filter(([, v]) => v.subscribers != null).slice(-90).map(([date, v]) => ({ date, value: v.subscribers }));
+      .filter(([, v]) => v.subscribers != null).map(([date, v]) => ({ date, value: v.subscribers }));
     out.subscribers.historySource = 'local';
   }
 }

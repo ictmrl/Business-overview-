@@ -64,6 +64,19 @@ function smoothPath(pts) {
   return d;
 }
 
+/** Whole-number axis for counts: integer step (1, 2, 5, 10, …) and at most ~5 ticks. */
+export function intTicks(min, max) {
+  min = Math.max(0, Math.floor(min)); max = Math.ceil(max);
+  const raw = Math.max(1, (max - min) / 4);
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * pow).find((v) => v >= raw);
+  min = Math.floor(min / step) * step;
+  max = Math.max(min + step, Math.ceil(max / step) * step);
+  const ticks = [];
+  for (let t = min; t <= max + 1e-9; t += step) ticks.push(t);
+  return { min, max, ticks };
+}
+
 /**
  * Area chart with crosshair tooltip.
  * data: [{date, value}], opts: {color, format, height, animate, label}
@@ -83,6 +96,8 @@ export function areaChart(el, data, opts = {}) {
       min = Math.max(0, Math.floor((lo - span * 0.15) / step) * step);
       max = Math.ceil((hi + span * 0.1) / step) * step;
     }
+    let ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => min + (max - min) * f);
+    if (opts.integer) ({ min, max, ticks } = intTicks(min, max));
     const x = (i) => pad.l + (data.length < 2 ? iw / 2 : (i / (data.length - 1)) * iw);
     const y = (v) => pad.t + ih - ((v - min) / (max - min || 1)) * ih;
     const pts = data.map((d, i) => [x(i), y(d.value)]);
@@ -90,7 +105,6 @@ export function areaChart(el, data, opts = {}) {
     const area = pts.length ? `${line} L${pts.at(-1)[0]},${pad.t + ih} L${pts[0][0]},${pad.t + ih} Z` : '';
     const fmt = opts.format || ((v) => v.toLocaleString('en-GB'));
     const gid = 'g' + Math.random().toString(36).slice(2, 8);
-    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => min + (max - min) * f);
     const xTicks = data.length > 2 ? [0, Math.floor((data.length - 1) / 2), data.length - 1] : data.length === 2 ? [0, 1] : data.length ? [0] : [];
     const color = opts.color || 'var(--series-1)';
 
@@ -98,7 +112,7 @@ export function areaChart(el, data, opts = {}) {
       <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1">
         <stop offset="0%" stop-color="${color}" stop-opacity="0.35"/><stop offset="100%" stop-color="${color}" stop-opacity="0"/>
       </linearGradient></defs>
-      ${ticks.map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(opts.axisFormat ? opts.axisFormat(t) : compact(t))}</text>`).join('')}
+      ${ticks.map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(opts.axisFormat ? opts.axisFormat(t) : opts.integer && t < 10000 ? Math.round(t).toLocaleString('en-GB') : compact(t))}</text>`).join('')}
       ${xTicks.map((i, k) => `<text class="axis" x="${x(i)}" y="${h - 6}" text-anchor="${xTicks.length === 1 ? 'middle' : k === 0 ? 'start' : k === xTicks.length - 1 ? 'end' : 'middle'}">${esc(fmtDate(data[i].date))}</text>`).join('')}
       <path class="area-fill" d="${area}" fill="url(#${gid})"/>
       <path class="area-line" d="${line}" stroke="${color}" pathLength="1"/>
@@ -131,7 +145,8 @@ export function barChart(el, values, labels, opts = {}) {
     el.__chart && (el.__chart.lastW = w);
     const pad = { t: 10, r: 8, b: 24, l: 36 };
     const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-    const max = niceMax(Math.max(...values, 0) * 1.05);
+    let max = niceMax(Math.max(...values, 0) * 1.05), gridF = [0, 0.5, 1];
+    if (opts.integer) { const t = intTicks(0, Math.max(1, Math.max(...values, 0))); max = t.max; gridF = t.ticks.map((v) => v / max); }
     const n = values.length, gap = 2;
     const bw = Math.max(2, iw / n - gap);
     const fmt = opts.format || ((v) => v.toLocaleString('en-GB'));
@@ -147,7 +162,7 @@ export function barChart(el, values, labels, opts = {}) {
     }).join('');
     const every = Math.ceil(n / Math.max(1, Math.floor(iw / 34)));
     el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart ${animate ? 'animate' : ''}" role="img" aria-label="${esc(opts.label || 'Bar chart')}">
-      ${[0, 0.5, 1].map((f) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih - f * ih}" y2="${pad.t + ih - f * ih}"/><text class="axis" x="${pad.l - 6}" y="${pad.t + ih - f * ih + 4}" text-anchor="end">${compact(max * f)}</text>`).join('')}
+      ${gridF.map((f) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih - f * ih}" y2="${pad.t + ih - f * ih}"/><text class="axis" x="${pad.l - 6}" y="${pad.t + ih - f * ih + 4}" text-anchor="end">${compact(Math.round(max * f * 100) / 100)}</text>`).join('')}
       <g class="bars">${bars}</g>
       ${labels.map((l, i) => (i % every === 0 ? `<text class="axis" x="${pad.l + i * (bw + gap) + gap / 2 + bw / 2}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>` : '')).join('')}
     </svg>`;

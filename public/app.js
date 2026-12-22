@@ -414,7 +414,7 @@ const shortUrl = (u) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
 // ------------------------------------------------------------------ overview
 function renderOverview(el) {
-  let metric = 'subscribers', range = 30, seenAI = new Set(), first = true;
+  let metric = 'subscribers', range = Infinity, seenAI = new Set(), first = true;
   el.innerHTML = `<div class="view">
     <div id="ov-banner"></div>
     <div class="grid g-4">
@@ -443,7 +443,7 @@ function renderOverview(el) {
     <div class="grid g-main">
       <div class="card">
         <div class="card-head"><h3 id="main-title">Subscribers</h3><span class="sub" id="main-sub"></span>
-          <div class="right"><div class="seg" id="range"><button data-r="7">7D</button><button data-r="14">14D</button><button data-r="30" class="on">30D</button></div></div></div>
+          <div class="right"><div class="seg" id="range"><button data-r="7">7D</button><button data-r="14">14D</button><button data-r="30">30D</button><button data-r="all" class="on">All</button></div></div></div>
         <div class="chart-box" id="main-chart"></div>
       </div>
       <div class="card">
@@ -493,7 +493,7 @@ function renderOverview(el) {
     metric = h.dataset.metric; first = true; drawMain(state.snap);
   }));
   $$('#range button', el).forEach((b) => (b.onclick = () => {
-    range = +b.dataset.r; $$('#range button', el).forEach((x) => x.classList.toggle('on', x === b)); first = true; drawMain(state.snap);
+    range = b.dataset.r === 'all' ? Infinity : +b.dataset.r; $$('#range button', el).forEach((x) => x.classList.toggle('on', x === b)); first = true; drawMain(state.snap);
   }));
 
   function drawMain(snap) {
@@ -501,8 +501,8 @@ function renderOverview(el) {
     $$('.hero', el).forEach((h) => h.classList.toggle('selected', h.dataset.metric === metric || (metric === 'costs' && h.dataset.metric === 'revenue')));
     const cur = snap.revenue?.currency || 'GBP';
     const cfg = {
-      subscribers: { title: 'Subscribers', sub: 'total active subscriptions', data: snap.subscribers?.history, color: 'var(--series-1)', fmt: int, zero: false },
-      active: { title: 'Active customers', sub: 'daily active users', data: snap.active?.history, color: 'var(--series-3)', fmt: int, zero: false },
+      subscribers: { title: 'Subscribers', sub: 'total active subscriptions', data: snap.subscribers?.history, color: 'var(--series-1)', fmt: int, zero: false, integer: true },
+      active: { title: 'Active customers', sub: 'daily active users', data: snap.active?.history, color: 'var(--series-3)', fmt: int, zero: false, integer: true },
       costs: { title: 'AI costs', sub: snap.costs?.source === 'billing' ? 'daily spend from provider billing (converted to £)' : 'daily spend logged by Tutorise (converted to £)', data: snap.costs?.history, color: 'var(--series-2)', fmt: (v) => money(v, 'GBP', 2), axis: true },
       revenue: { title: 'Revenue', sub: 'daily collected revenue', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
     }[metric];
@@ -512,7 +512,7 @@ function renderOverview(el) {
     const data = (cfg.data || []).slice(-range);
     const box = $('#main-chart', el);
     if (!data.length) { box.innerHTML = `<div class="empty">No history yet for ${esc(cfg.title.toLowerCase())}.</div>`; box.__chart = null; return; }
-    areaChart(box, data, { color: cfg.color, format: cfg.fmt, axisFormat: cfg.axis ? (v) => compact(v) : undefined, animate: first, zero: cfg.zero, label: cfg.title + ' trend' });
+    areaChart(box, data, { color: cfg.color, format: cfg.fmt, axisFormat: cfg.axis ? (v) => compact(v) : undefined, animate: first, zero: cfg.zero, integer: cfg.integer, label: cfg.title + ' trend' });
     first = false;
   }
 
@@ -594,7 +594,7 @@ function renderOverview(el) {
       drawAccounts(snap);
       drawMain(snap);
       const byHour = snap.usage?.byHour;
-      if (byHour?.length) barChart($('#hours', el), byHour, byHour.map((_, h) => String(h).padStart(2, '0')), { color: 'var(--series-1)', highlight: new Date().getHours(), tipLabel: (h) => `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`, animate: isInit, label: 'Sessions by hour today' });
+      if (byHour?.length) barChart($('#hours', el), byHour, byHour.map((_, h) => String(h).padStart(2, '0')), { color: 'var(--series-1)', highlight: new Date().getHours(), tipLabel: (h) => `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`, animate: isInit, label: 'Sessions by hour today', integer: true });
       else $('#hours', el).innerHTML = '<div class="empty">No hourly data</div>';
       countUp($('#t-sess', el), snap.usage?.sessionsToday);
       countUp($('#t-new', el), snap.subscribers?.newToday);
