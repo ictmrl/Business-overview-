@@ -458,7 +458,7 @@ function renderOverview(el) {
     <div class="grid g-main">
       <div class="card">
         <div class="card-head"><h3 id="main-title">Subscribers</h3><span class="sub" id="main-sub"></span>
-          <div class="right"><div class="seg" id="range"><button data-r="7">7D</button><button data-r="14">14D</button><button data-r="30">30D</button><button data-r="all" class="on">All</button></div></div></div>
+          <div class="right"><div class="seg" id="range"><button data-r="7">7D</button><button data-r="14">14D</button><button data-r="30">30D</button><button data-r="all" class="on">All</button></div><div class="seg" id="rgroup" hidden><button data-g="day">Day</button><button data-g="week">Week</button><button data-g="month" class="on">Month</button><button data-g="quarter">Quarter</button><button data-g="year">Year</button><button data-g="all" title="Running total since the first payment">All</button></div></div></div>
         <div class="chart-box" id="main-chart"></div>
       </div>
       <div class="card">
@@ -507,9 +507,56 @@ function renderOverview(el) {
     if (h.dataset.metric === 'uptime') { location.hash = 'infra'; return; }
     metric = h.dataset.metric; first = true; drawMain(state.snap);
   }));
+  let rgroup = 'month';
+  try { rgroup = localStorage.getItem('revGroup') || 'month'; } catch {}
+  $$('#rgroup button', el).forEach((b) => {
+    b.classList.toggle('on', b.dataset.g === rgroup);
+    b.onclick = () => {
+      rgroup = b.dataset.g; try { localStorage.setItem('revGroup', rgroup); } catch {}
+      $$('#rgroup button', el).forEach((x) => x.classList.toggle('on', x === b)); first = true; drawMain(state.snap);
+    };
+  });
   $$('#range button', el).forEach((b) => (b.onclick = () => {
     range = b.dataset.r === 'all' ? Infinity : +b.dataset.r; $$('#range button', el).forEach((x) => x.classList.toggle('on', x === b)); first = true; drawMain(state.snap);
   }));
+
+  // Revenue grouped by day, week, month, quarter or year (bars), or a running
+  // total ("All"). Starts at the first day with revenue.
+  function drawRevenue(box, cfg, cur) {
+    const days = (cfg.data || []).filter((d) => d.date);
+    const start = days.findIndex((d) => d.value);
+    if (start < 0) { box.innerHTML = '<div class="empty">No revenue collected yet.</div>'; box.__chart = null; $('#main-sub', el).textContent = 'collected over time'; return; }
+    const since = days.slice(start);
+    const total = since.reduce((a, d) => a + (d.value || 0), 0);
+    const D = (k, o) => new Date(k + 'T00:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+    if (rgroup === 'all') {
+      let run = 0;
+      $('#main-sub', el).textContent = `running total · ${money(total, cur)} since ${D(since[0].date, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+      areaChart(box, since.map((d) => ({ date: d.date, value: (run += d.value || 0) })), { color: cfg.color, format: (v) => money(v, cur, 2), axisFormat: (v) => compact(v), animate: first, label: 'Revenue running total' });
+      return;
+    }
+    const keyOf = {
+      day: (d) => d,
+      week: (d) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); },
+      month: (d) => d.slice(0, 7) + '-01',
+      quarter: (d) => `${d.slice(0, 4)}-${String(Math.floor((+d.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`,
+      year: (d) => d.slice(0, 4) + '-01-01',
+    }[rgroup];
+    const q = (k) => `Q${Math.floor((+k.slice(5, 7) - 1) / 3) + 1}`;
+    const short = { day: (k) => D(k, { day: 'numeric', month: 'short' }), week: (k) => D(k, { day: 'numeric', month: 'short' }), month: (k) => D(k, { month: 'short', year: '2-digit' }), quarter: (k) => `${q(k)} ${k.slice(2, 4)}`, year: (k) => k.slice(0, 4) }[rgroup];
+    const long = { day: (k) => D(k, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }), week: (k) => `Week of ${D(k, { day: 'numeric', month: 'long', year: 'numeric' })}`, month: (k) => D(k, { month: 'long', year: 'numeric' }), quarter: (k) => `${q(k)} ${k.slice(0, 4)}`, year: (k) => k.slice(0, 4) }[rgroup];
+    // Every bucket from the first to the current one, including empty ones.
+    const sums = new Map();
+    for (const d of since) { const k = keyOf(d.date); sums.set(k, (sums.get(k) || 0) + (d.value || 0)); }
+    const keys = [...new Set(since.map((d) => keyOf(d.date)))];
+    const nowKey = keyOf(new Date().toISOString().slice(0, 10));
+    const word = { day: 'today', week: 'this week', month: 'this month', quarter: 'this quarter', year: 'this year' }[rgroup];
+    $('#main-sub', el).textContent = `collected per ${rgroup} · ${money(sums.get(nowKey) || 0, cur)} ${word} · ${money(total, cur)} in total`;
+    barChart(box, keys.map((k) => sums.get(k) || 0), keys.map(short), {
+      color: cfg.color, format: (v) => money(v, cur, 2), animate: first, label: `Revenue per ${rgroup}`, maxBar: 56,
+      tipLabel: (i) => long(keys[i]) + (keys[i] === nowKey ? ' (so far)' : ''),
+    });
+  }
 
   function drawMain(snap) {
     if (!snap) return;
@@ -519,7 +566,7 @@ function renderOverview(el) {
       subscribers: { title: 'Subscribers', sub: 'total active subscriptions', data: snap.subscribers?.history, color: 'var(--series-1)', fmt: int, zero: false, integer: true },
       active: { title: 'Active customers', sub: 'daily active users', data: snap.active?.history, color: 'var(--series-3)', fmt: int, zero: false, integer: true },
       costs: { title: 'AI costs', sub: snap.costs?.source === 'billing' ? 'daily spend from provider billing (converted to £)' : 'daily spend logged by Tutorise (converted to £)', data: snap.costs?.history, color: 'var(--series-2)', fmt: (v) => money(v, 'GBP', 2), axis: true },
-      revenue: { title: 'Revenue', sub: 'collected per month', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
+      revenue: { title: 'Revenue', sub: 'collected over time', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
     }[metric];
     $('#main-title', el).textContent = cfg.title;
     $('#main-sub', el).textContent = metric === 'subscribers' && snap.subscribers?.historySource === 'local'
@@ -527,24 +574,8 @@ function renderOverview(el) {
     const data = (cfg.data || []).slice(-range);
     const box = $('#main-chart', el);
     $('#range', el).hidden = metric === 'revenue';
-    // Revenue: total collected per calendar month (the current month so far).
-    if (metric === 'revenue') {
-      const months = new Map();
-      for (const d of cfg.data || []) months.set(d.date.slice(0, 7), (months.get(d.date.slice(0, 7)) || 0) + (d.value || 0));
-      const keys = [...months.keys()].sort();
-      const firstPaid = keys.findIndex((k) => months.get(k) > 0);
-      const shown = firstPaid < 0 ? [] : keys.slice(firstPaid);
-      if (!shown.length) { box.innerHTML = '<div class="empty">No revenue collected yet.</div>'; box.__chart = null; return; }
-      const label = (k, o) => new Date(k + '-01T00:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
-      const thisMonth = new Date().toISOString().slice(0, 7);
-      $('#main-sub', el).textContent = `collected per month · ${money(months.get(thisMonth) || 0, cur)} so far this month`;
-      barChart(box, shown.map((k) => months.get(k)), shown.map((k) => label(k, { month: 'short' })), {
-        color: cfg.color, format: (v) => money(v, cur, 2), animate: first, label: 'Revenue per month', maxBar: 56,
-        tipLabel: (i) => label(shown[i], { month: 'long', year: 'numeric' }) + (shown[i] === thisMonth ? ' (so far)' : ''),
-      });
-      first = false;
-      return;
-    }
+    $('#rgroup', el).hidden = metric !== 'revenue';
+    if (metric === 'revenue') { drawRevenue(box, cfg, cur); first = false; return; }
     if (!data.length) { box.innerHTML = `<div class="empty">No history yet for ${esc(cfg.title.toLowerCase())}.</div>`; box.__chart = null; return; }
     areaChart(box, data, { color: cfg.color, format: cfg.fmt, axisFormat: cfg.axis ? (v) => compact(v) : undefined, animate: first, zero: cfg.zero, integer: cfg.integer, label: cfg.title + ' trend' });
     first = false;
