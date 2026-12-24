@@ -33,16 +33,18 @@ export async function fetchStripe(cfg) {
   // Stripe data changes slowly relative to the dashboard tick; refresh every 5 min.
   if (cache.data && Date.now() - cache.at < 5 * 60_000) return cache.data;
   const key = cfg.secretKey;
-  const since = Math.floor((Date.now() - 30 * 86_400_000) / 1000);
+  // A year of charges, so the revenue chart's All range has history.
+  const DAYS = 365;
+  const since = Math.floor((Date.now() - DAYS * 86_400_000) / 1000);
   const [subs, trials, charges] = await Promise.all([
     list(key, 'subscriptions', { status: 'active' }, 5000),
     list(key, 'subscriptions', { status: 'trialing' }, 5000),
-    list(key, 'charges', { 'created[gte]': String(since) }, 5000),
+    list(key, 'charges', { 'created[gte]': String(since) }, 20000),
   ]);
   let mrr = 0, currency;
   for (const s of subs) for (const it of s.items.data) { mrr += monthly(it.price, it.quantity); currency ||= it.price.currency; }
   const byDay = {};
-  for (let i = 29; i >= 0; i--) byDay[new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)] = 0;
+  for (let i = DAYS - 1; i >= 0; i--) byDay[new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10)] = 0;
   for (const c of charges) {
     if (c.status !== 'succeeded' || c.refunded) continue;
     const d = new Date(c.created * 1000).toISOString().slice(0, 10);

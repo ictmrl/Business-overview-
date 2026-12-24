@@ -504,12 +504,20 @@ function renderOverview(el) {
       subscribers: { title: 'Subscribers', sub: 'total active subscriptions', data: snap.subscribers?.history, color: 'var(--series-1)', fmt: int, zero: false, integer: true },
       active: { title: 'Active customers', sub: 'daily active users', data: snap.active?.history, color: 'var(--series-3)', fmt: int, zero: false, integer: true },
       costs: { title: 'AI costs', sub: snap.costs?.source === 'billing' ? 'daily spend from provider billing (converted to £)' : 'daily spend logged by Tutorise (converted to £)', data: snap.costs?.history, color: 'var(--series-2)', fmt: (v) => money(v, 'GBP', 2), axis: true },
-      revenue: { title: 'Revenue', sub: 'daily collected revenue', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
+      revenue: { title: 'Revenue', sub: 'revenue collected over time', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
     }[metric];
     $('#main-title', el).textContent = cfg.title;
     $('#main-sub', el).textContent = metric === 'subscribers' && snap.subscribers?.historySource === 'local'
       ? `recorded daily by this dashboard · ${snap.subscribers.history.length} day${snap.subscribers.history.length === 1 ? '' : 's'} so far` : cfg.sub;
-    const data = (cfg.data || []).slice(-range);
+    let data = (cfg.data || []).slice(-range);
+    // Revenue: a running total over the period (from the first day with revenue),
+    // rather than each day's takings on its own.
+    if (metric === 'revenue') {
+      const first = data.findIndex((d) => d.value);
+      let run = 0;
+      data = (first < 0 ? [] : data.slice(first)).map((d) => ({ date: d.date, value: (run += d.value || 0) }));
+      if (data.length) $('#main-sub', el).textContent = `revenue collected over time · ${money(run, cur)} from ${fmtDay(data[0].date)}`;
+    }
     const box = $('#main-chart', el);
     if (!data.length) { box.innerHTML = `<div class="empty">No history yet for ${esc(cfg.title.toLowerCase())}.</div>`; box.__chart = null; return; }
     areaChart(box, data, { color: cfg.color, format: cfg.fmt, axisFormat: cfg.axis ? (v) => compact(v) : undefined, animate: first, zero: cfg.zero, integer: cfg.integer, label: cfg.title + ' trend' });
@@ -588,7 +596,7 @@ function renderOverview(el) {
       sparkline($('#h-act-s', el), (snap.active?.history || []).map((d) => d.value), { color: 'var(--series-3)', animate: isInit });
       countUp($('#h-mrr', el), snap.revenue?.mrr, (n) => money(n, cur));
       $('#h-mrr-m', el).innerHTML = snap.revenue ? `<span>${money(snap.revenue.month, cur)} this month</span>` : '';
-      sparkline($('#h-mrr-s', el), (snap.revenue?.history || []).map((d) => d.value), { color: 'var(--series-7)', animate: isInit });
+      { let run = 0; sparkline($('#h-mrr-s', el), (snap.revenue?.history || []).slice(-30).map((d) => (run += d.value || 0)), { color: 'var(--series-7)', animate: isInit }); }
       drawCosts(snap);
 
       drawAccounts(snap);
