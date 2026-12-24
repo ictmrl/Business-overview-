@@ -264,11 +264,26 @@ function renderShell() {
   };
   const tickClock = () => { const c = $('#clock'); if (c) c.textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
   tickClock(); clearInterval(state.clockT); state.clockT = setInterval(() => { tickClock(); updateAgo(); }, 1000);
-  api('/api/version').then((v) => { const b = $('#build'); if (b) b.textContent = `Build ${v.build}`; }).catch(() => {});
+  checkBuild();
+  clearInterval(state.buildT); state.buildT = setInterval(checkBuild, 5 * 60_000);
   markAppSeen();
   connectStream();
   window.onhashchange = () => route();
   route(true);
+}
+
+// After a deploy, a tab left open keeps running the old code. Reload when the
+// server's build changes, unless something is being typed.
+let pageBuild = null;
+function checkBuild() {
+  api('/api/version').then((v) => {
+    const b = $('#build'); if (b) b.textContent = `Build ${v.build}`;
+    if (pageBuild == null) { pageBuild = v.build; return; }
+    if (v.build === pageBuild) return;
+    const a = document.activeElement;
+    const typing = (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || [...document.querySelectorAll('textarea')].some((t) => t.value.trim());
+    if (!typing) location.reload();
+  }).catch(() => {});
 }
 
 function connectStream() {
@@ -280,7 +295,7 @@ function connectStream() {
   es.addEventListener('mail', () => { state.view?.onMail?.(); toast('New email arrived'); });
   es.addEventListener('badge', (e) => setBadge(JSON.parse(e.data).total || 0));
   es.addEventListener('tasks', (e) => { const t = JSON.parse(e.data); if (state.snap) state.snap.tasks = t; drawTasksBadge(t); state.view?.onTasks?.(); });
-  es.onopen = () => $('#live')?.classList.remove('off');
+  es.onopen = () => { $('#live')?.classList.remove('off'); checkBuild(); };
   es.onerror = async () => {
     $('#live')?.classList.add('off');
     // If the session expired, go back to sign-in.
@@ -504,21 +519,32 @@ function renderOverview(el) {
       subscribers: { title: 'Subscribers', sub: 'total active subscriptions', data: snap.subscribers?.history, color: 'var(--series-1)', fmt: int, zero: false, integer: true },
       active: { title: 'Active customers', sub: 'daily active users', data: snap.active?.history, color: 'var(--series-3)', fmt: int, zero: false, integer: true },
       costs: { title: 'AI costs', sub: snap.costs?.source === 'billing' ? 'daily spend from provider billing (converted to £)' : 'daily spend logged by Tutorise (converted to £)', data: snap.costs?.history, color: 'var(--series-2)', fmt: (v) => money(v, 'GBP', 2), axis: true },
-      revenue: { title: 'Revenue', sub: 'revenue collected over time', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
+      revenue: { title: 'Revenue', sub: 'collected per month', data: snap.revenue?.history, color: 'var(--series-7)', fmt: (v) => money(v, cur, 2), axis: (v) => money(v, cur).replace(/\.00$/, '') },
     }[metric];
     $('#main-title', el).textContent = cfg.title;
     $('#main-sub', el).textContent = metric === 'subscribers' && snap.subscribers?.historySource === 'local'
       ? `recorded daily by this dashboard · ${snap.subscribers.history.length} day${snap.subscribers.history.length === 1 ? '' : 's'} so far` : cfg.sub;
-    let data = (cfg.data || []).slice(-range);
-    // Revenue: a running total over the period (from the first day with revenue),
-    // rather than each day's takings on its own.
-    if (metric === 'revenue') {
-      const first = data.findIndex((d) => d.value);
-      let run = 0;
-      data = (first < 0 ? [] : data.slice(first)).map((d) => ({ date: d.date, value: (run += d.value || 0) }));
-      if (data.length) $('#main-sub', el).textContent = `revenue collected over time · ${money(run, cur)} from ${fmtDay(data[0].date)}`;
-    }
+    const data = (cfg.data || []).slice(-range);
     const box = $('#main-chart', el);
+    $('#range', el).hidden = metric === 'revenue';
+    // Revenue: total collected per calendar month (the current month so far).
+    if (metric === 'revenue') {
+      const months = new Map();
+      for (const d of cfg.data || []) months.set(d.date.slice(0, 7), (months.get(d.date.slice(0, 7)) || 0) + (d.value || 0));
+      const keys = [...months.keys()].sort();
+      const firstPaid = keys.findIndex((k) => months.get(k) > 0);
+      const shown = firstPaid < 0 ? [] : keys.slice(firstPaid);
+      if (!shown.length) { box.innerHTML = '<div class="empty">No revenue collected yet.</div>'; box.__chart = null; return; }
+      const label = (k, o) => new Date(k + '-01T00:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+      const thisMonth = new Date().toISOString().slice(0, 7);
+      $('#main-sub', el).textContent = `collected per month · ${money(months.get(thisMonth) || 0, cur)} so far this month`;
+      barChart(box, shown.map((k) => months.get(k)), shown.map((k) => label(k, { month: 'short' })), {
+        color: cfg.color, format: (v) => money(v, cur, 2), animate: first, label: 'Revenue per month', maxBar: 56,
+        tipLabel: (i) => label(shown[i], { month: 'long', year: 'numeric' }) + (shown[i] === thisMonth ? ' (so far)' : ''),
+      });
+      first = false;
+      return;
+    }
     if (!data.length) { box.innerHTML = `<div class="empty">No history yet for ${esc(cfg.title.toLowerCase())}.</div>`; box.__chart = null; return; }
     areaChart(box, data, { color: cfg.color, format: cfg.fmt, axisFormat: cfg.axis ? (v) => compact(v) : undefined, animate: first, zero: cfg.zero, integer: cfg.integer, label: cfg.title + ' trend' });
     first = false;

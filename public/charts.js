@@ -148,23 +148,23 @@ export function barChart(el, values, labels, opts = {}) {
     let max = niceMax(Math.max(...values, 0) * 1.05), gridF = [0, 0.5, 1];
     if (opts.integer) { const t = intTicks(0, Math.max(1, Math.max(...values, 0))); max = t.max; gridF = t.ticks.map((v) => v / max); }
     const n = values.length, gap = 2;
-    const bw = Math.max(2, iw / n - gap);
+    const bw = Math.max(2, Math.min(opts.maxBar || Infinity, iw / n - gap));
     const fmt = opts.format || ((v) => v.toLocaleString('en-GB'));
     const color = opts.color || 'var(--series-1)';
     const bars = values.map((v, i) => {
       const bh = Math.max(v > 0 ? 2 : 0, (v / max) * ih);
-      const bx = pad.l + i * (bw + gap) + gap / 2, by = pad.t + ih - bh;
+      const bx = pad.l + i * (iw / n) + (iw / n - bw) / 2, by = pad.t + ih - bh;
       const r = Math.min(4, bw / 2, bh);
       const d = bh ? `M${bx},${by + bh} V${by + r} Q${bx},${by} ${bx + r},${by} H${bx + bw - r} Q${bx + bw},${by} ${bx + bw},${by + r} V${by + bh} Z` : '';
       const active = opts.highlight === i;
       return `<path class="bar ${active ? 'active' : ''}" style="--i:${i}" d="${d}" fill="${color}" opacity="${opts.highlight != null && !active ? 0.55 : 1}"/>
-        <rect class="hit" data-i="${i}" x="${bx - gap / 2}" y="${pad.t}" width="${bw + gap}" height="${ih}" fill="transparent"/>`;
+        <rect class="hit" data-i="${i}" x="${pad.l + i * (iw / n)}" y="${pad.t}" width="${iw / n}" height="${ih}" fill="transparent"/>`;
     }).join('');
     const every = Math.ceil(n / Math.max(1, Math.floor(iw / 34)));
     el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart ${animate ? 'animate' : ''}" role="img" aria-label="${esc(opts.label || 'Bar chart')}">
       ${gridF.map((f) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih - f * ih}" y2="${pad.t + ih - f * ih}"/><text class="axis" x="${pad.l - 6}" y="${pad.t + ih - f * ih + 4}" text-anchor="end">${compact(Math.round(max * f * 100) / 100)}</text>`).join('')}
       <g class="bars">${bars}</g>
-      ${labels.map((l, i) => (i % every === 0 ? `<text class="axis" x="${pad.l + i * (bw + gap) + gap / 2 + bw / 2}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>` : '')).join('')}
+      ${labels.map((l, i) => (i % every === 0 ? `<text class="axis" x="${pad.l + i * (iw / n) + iw / n / 2}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>` : '')).join('')}
     </svg>`;
     el.querySelectorAll('.hit').forEach((r) => {
       r.addEventListener('pointermove', (ev) => {
