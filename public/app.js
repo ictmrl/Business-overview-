@@ -522,6 +522,9 @@ function renderOverview(el) {
 
   // Revenue grouped by day, week, month, quarter or year (bars), or a running
   // total ("All"). Starts at the first day with revenue.
+  // Without Refunds (read) on the Stripe key, a refund can't be dated: it is
+  // taken off the original sale instead of showing as a drop on the day.
+  const snapRefundNote = () => (state.snap?.revenue?.refundsDated === false ? 'refunds not dated: add Refunds (read) to the Stripe key' : '');
   function drawRevenue(box, cfg, cur) {
     const days = (cfg.data || []).filter((d) => d.date);
     const start = days.findIndex((d) => d.value);
@@ -532,6 +535,7 @@ function renderOverview(el) {
     if (rgroup === 'all') {
       let run = 0;
       $('#main-sub', el).textContent = `running total · ${money(total, cur)} since ${D(since[0].date, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+      if (snapRefundNote()) $('#main-sub', el).textContent += ' · ' + snapRefundNote();
       areaChart(box, since.map((d) => ({ date: d.date, value: (run += d.value || 0) })), { color: cfg.color, format: (v) => money(v, cur, 2), axisFormat: (v) => compact(v), animate: first, label: 'Revenue running total' });
       return;
     }
@@ -552,6 +556,7 @@ function renderOverview(el) {
     const nowKey = keyOf(new Date().toISOString().slice(0, 10));
     const word = { day: 'today', week: 'this week', month: 'this month', quarter: 'this quarter', year: 'this year' }[rgroup];
     $('#main-sub', el).textContent = `collected per ${rgroup} · ${money(sums.get(nowKey) || 0, cur)} ${word} · ${money(total, cur)} in total`;
+    if (snapRefundNote()) $('#main-sub', el).textContent += ' · ' + snapRefundNote();
     barChart(box, keys.map((k) => sums.get(k) || 0), keys.map(short), {
       color: cfg.color, format: (v) => money(v, cur, 2), animate: first, label: `Revenue per ${rgroup}`, maxBar: 56,
       tipLabel: (i) => long(keys[i]) + (keys[i] === nowKey ? ' (so far)' : ''),

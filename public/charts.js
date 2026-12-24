@@ -151,18 +151,28 @@ export function barChart(el, values, labels, opts = {}) {
     const bw = Math.max(2, Math.min(opts.maxBar || Infinity, iw / n - gap));
     const fmt = opts.format || ((v) => v.toLocaleString('en-GB'));
     const color = opts.color || 'var(--series-1)';
+    // Negative values (e.g. a day of refunds) hang below a zero line.
+    const minV = Math.min(...values, 0);
+    const lo = minV < 0 ? -niceMax(-minV * 1.05) : 0;
+    const yOf = (v) => pad.t + ((max - v) / (max - lo || 1)) * ih;
+    const ticks = lo < 0 ? [lo, 0, max / 2, max] : gridF.map((f) => max * f);
     const bars = values.map((v, i) => {
-      const bh = Math.max(v > 0 ? 2 : 0, (v / max) * ih);
-      const bx = pad.l + i * (iw / n) + (iw / n - bw) / 2, by = pad.t + ih - bh;
-      const r = Math.min(4, bw / 2, bh);
-      const d = bh ? `M${bx},${by + bh} V${by + r} Q${bx},${by} ${bx + r},${by} H${bx + bw - r} Q${bx + bw},${by} ${bx + bw},${by + r} V${by + bh} Z` : '';
+      const bx = pad.l + i * (iw / n) + (iw / n - bw) / 2;
+      let d = '';
+      if (v > 0) {
+        const bh = Math.max(2, yOf(0) - yOf(v)), by = yOf(0) - bh, r = Math.min(4, bw / 2, bh);
+        d = `M${bx},${by + bh} V${by + r} Q${bx},${by} ${bx + r},${by} H${bx + bw - r} Q${bx + bw},${by} ${bx + bw},${by + r} V${by + bh} Z`;
+      } else if (v < 0) {
+        const bh = Math.max(2, yOf(v) - yOf(0)), by = yOf(0), r = Math.min(4, bw / 2, bh);
+        d = `M${bx},${by} V${by + bh - r} Q${bx},${by + bh} ${bx + r},${by + bh} H${bx + bw - r} Q${bx + bw},${by + bh} ${bx + bw},${by + bh - r} V${by} Z`;
+      }
       const active = opts.highlight === i;
       return `<path class="bar ${active ? 'active' : ''}" style="--i:${i}" d="${d}" fill="${color}" opacity="${opts.highlight != null && !active ? 0.55 : 1}"/>
         <rect class="hit" data-i="${i}" x="${pad.l + i * (iw / n)}" y="${pad.t}" width="${iw / n}" height="${ih}" fill="transparent"/>`;
     }).join('');
     const every = Math.ceil(n / Math.max(1, Math.floor(iw / 34)));
     el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart ${animate ? 'animate' : ''}" role="img" aria-label="${esc(opts.label || 'Bar chart')}">
-      ${gridF.map((f) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih - f * ih}" y2="${pad.t + ih - f * ih}"/><text class="axis" x="${pad.l - 6}" y="${pad.t + ih - f * ih + 4}" text-anchor="end">${compact(Math.round(max * f * 100) / 100)}</text>`).join('')}
+      ${ticks.map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${yOf(t)}" y2="${yOf(t)}"/><text class="axis" x="${pad.l - 6}" y="${yOf(t) + 4}" text-anchor="end">${t < 0 ? '−' + compact(Math.round(-t * 100) / 100) : compact(Math.round(t * 100) / 100)}</text>`).join('')}
       <g class="bars">${bars}</g>
       ${labels.map((l, i) => (i % every === 0 ? `<text class="axis" x="${pad.l + i * (iw / n) + iw / n / 2}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>` : '')).join('')}
     </svg>`;
