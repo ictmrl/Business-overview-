@@ -145,6 +145,29 @@ the screens use; the rest (`churnRate`, `active.week/month`, `usage.minutesToday
 - `usage`: `sessionsToday`, `byHour`
 - `revenue`: `mrr`, `today`, `month`, `history` (skip if Stripe is connected)
 - `ai`: all fields
+- `forecast`: the Forecast tab (see below)
+
+### `forecast` (for the Forecast tab)
+
+One entry per active or trialing subscription. No names or emails. Prices in pounds (or the same field name ending `Pence`).
+
+```json
+"forecast": {
+  "subscriptions": [
+    {
+      "id": "sub_123",
+      "status": "active",                       // active | trialing
+      "monthlyPrice": 14.99,                   // FULL price per month, before discounts (annual plans: price / 12)
+      "discount": { "percentOff": 50, "endsAt": "2027-03-05" },  // or amountOff (per month); endsAt null = never ends; null if none
+      "trialEndsAt": null,                     // YYYY-MM-DD when trialing
+      "cancelAt": null,                        // YYYY-MM-DD if set to cancel
+      "children": [ { "yearGroup": 11 }, { "yearGroup": 7 } ]   // add monthlyPrice per child if billing is per child
+    }
+  ]
+}
+```
+
+Rules the dashboard applies: half price until the month the discount ends, then full price; trials pay from the month they end (times the conversion rate set on the tab); no revenue in July and August; year groups go up each September and a child in Year 11 in June leaves after it (per-child billing drops that child's share, a family plan ends when none of its children are left).
 
 ## Example route (Express + Prisma)
 

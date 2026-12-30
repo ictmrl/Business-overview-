@@ -1,0 +1,141 @@
+// Forecast tab: revenue from Tutorise's subscription list, plus cost line items
+// and assumptions recorded here (stored in the dashboard's state file, on the
+// Railway volume when hosted). The model itself is public/forecast-core.js.
+import crypto from 'node:crypto';
+import express from 'express';
+import { getState, save } from './store.js';
+import { DEFAULT_ASSUMPTIONS, FREQUENCIES } from '../public/forecast-core.js';
+
+// Latest subscription list from the stats source; kept out of the live
+// snapshot because it can be long and only this tab needs it.
+let latest = { subscriptions: [], source: 'none', receivedAt: null };
+export function setForecastData(subscriptions, source) {
+  latest = { subscriptions: Array.isArray(subscriptions) ? subscriptions : [], source, receivedAt: new Date().toISOString() };
+}
+
+const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v);
+const isMonth = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+
+/** Tidy the endpoint's list: known fields only, no names or emails. Prices in £ (pence accepted as *Pence). */
+export function normalizeForecast(raw) {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.subscriptions) ? raw.subscriptions : null;
+  if (!list) return null;
+  const pounds = (o, k) => num(o?.[k]) ?? (num(o?.[k + 'Pence']) != null ? num(o[k + 'Pence']) / 100 : null);
+  return list.map((s, i) => {
+    const status = String(s.status || 'active').toLowerCase();
+    const d = s.discount || null;
+    return {
+      id: String(s.id ?? i),
+      status: status === 'trial' ? 'trialing' : status,
+      monthlyPrice: pounds(s, 'monthlyPrice') ?? 0,
+      discount: d && (num(d.percentOff) || pounds(d, 'amountOff')) ? { percentOff: num(d.percentOff), amountOff: pounds(d, 'amountOff'), endsAt: isDay(d.endsAt) ? d.endsAt.slice(0, 10) : null } : null,
+      trialEndsAt: isDay(s.trialEndsAt) ? s.trialEndsAt.slice(0, 10) : null,
+      cancelAt: isDay(s.cancelAt) ? s.cancelAt.slice(0, 10) : null,
+      children: Array.isArray(s.children) ? s.children.map((c) => ({ yearGroup: num(c.yearGroup), monthlyPrice: pounds(c, 'monthlyPrice') })) : [],
+    };
+  }).filter((s) => s.status === 'active' || s.status === 'trialing');
+}
+
+const store = () => {
+  const st = getState();
+  st.forecast ||= {};
+  st.forecast.expenses ||= [];
+  st.forecast.assumptions ||= {};
+  return st.forecast;
+};
+
+function cleanExpense(b, existing = {}) {
+  const out = {};
+  if ('name' in b || !existing.id) {
+    const name = String(b.name ?? '').trim();
+    if (!name) throw new Error('Give the cost a name');
+    out.name = name.slice(0, 120);
+  }
+  if ('amount' in b || !existing.id) {
+    const amount = num(b.amount);
+    if (amount == null || amount < 0) throw new Error('Enter an amount in pounds');
+    out.amount = Math.round(amount * 100) / 100;
+  }
+  if ('frequency' in b || !existing.id) {
+    const f = b.frequency || 'monthly';
+    if (!(f in FREQUENCIES)) throw new Error('Unknown frequency');
+    out.frequency = f;
+  }
+  if ('startMonth' in b || !existing.id) {
+    if (!isMonth(b.startMonth)) throw new Error('Choose the month it starts');
+    out.startMonth = b.startMonth;
+  }
+  if ('endMonth' in b) {
+    if (b.endMonth && !isMonth(b.endMonth)) throw new Error('Choose a valid end month');
+    out.endMonth = b.endMonth || null;
+  }
+  if ('category' in b) out.category = String(b.category ?? '').trim().slice(0, 60);
+  if ('notes' in b) out.notes = String(b.notes ?? '').slice(0, 500);
+  const merged = { ...existing, ...out };
+  if (merged.endMonth && merged.endMonth < merged.startMonth) throw new Error('The end month is before the start month');
+  return out;
+}
+
+function cleanAssumptions(b) {
+  const out = {};
+  const pct = (v) => Math.min(100, Math.max(0, num(v) ?? 0));
+  if ('trialConversion' in b) out.trialConversion = pct(b.trialConversion);
+  if ('churn' in b) out.churn = pct(b.churn);
+  if ('newPerMonth' in b) out.newPerMonth = Math.max(0, Math.min(10000, num(b.newPerMonth) ?? 0));
+  if ('newSubPrice' in b) out.newSubPrice = b.newSubPrice === '' || b.newSubPrice == null ? null : Math.max(0, num(b.newSubPrice) ?? 0);
+  for (const k of ['pauseSummer', 'year11Leave', 'includeAi']) if (k in b) out[k] = !!b[k];
+  return out;
+}
+
+export function forecastRouter(getSnapshot) {
+  const r = express.Router();
+
+  r.get('/', (req, res) => {
+    const f = store();
+    const snap = getSnapshot() || {};
+    res.json({
+      subscriptions: latest.subscriptions,
+      source: latest.source,
+      receivedAt: latest.receivedAt,
+      expenses: f.expenses,
+      assumptions: { ...DEFAULT_ASSUMPTIONS, ...f.assumptions },
+      aiMonthly: snap.costs?.projectedGbp ?? snap.costs?.projected ?? null,
+      revenueThisMonth: snap.revenue?.month ?? null,
+      currency: snap.revenue?.currency || 'GBP',
+    });
+  });
+
+  r.put('/assumptions', (req, res) => {
+    const f = store();
+    f.assumptions = { ...f.assumptions, ...cleanAssumptions(req.body || {}) };
+    save();
+    res.json({ ok: true, assumptions: { ...DEFAULT_ASSUMPTIONS, ...f.assumptions } });
+  });
+
+  r.post('/expenses', (req, res) => {
+    try {
+      const e = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), category: '', notes: '', endMonth: null, ...cleanExpense(req.body || {}) };
+      store().expenses.push(e); save();
+      res.json({ ok: true, expense: e });
+    } catch (err) { res.status(400).json({ error: err.message }); }
+  });
+
+  r.put('/expenses/:id', (req, res) => {
+    const e = store().expenses.find((x) => x.id === req.params.id);
+    if (!e) return res.status(404).json({ error: 'Cost not found' });
+    try { Object.assign(e, cleanExpense(req.body || {}, e), { updatedAt: new Date().toISOString() }); save(); res.json({ ok: true, expense: e }); }
+    catch (err) { res.status(400).json({ error: err.message }); }
+  });
+
+  r.delete('/expenses/:id', (req, res) => {
+    const f = store();
+    const before = f.expenses.length;
+    f.expenses = f.expenses.filter((x) => x.id !== req.params.id);
+    if (f.expenses.length === before) return res.status(404).json({ error: 'Cost not found' });
+    save();
+    res.json({ ok: true });
+  });
+
+  return r;
+}

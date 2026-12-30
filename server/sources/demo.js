@@ -51,6 +51,30 @@ function newChallenge(t = Date.now()) {
 }
 for (let i = 0; i < 12; i++) recent.push(newChallenge(Date.now() - i * rnd(60_000, 400_000)));
 
+// Demo subscriptions for the Forecast tab: a mix of half-price offers ending in
+// the next few months, trials, family and per-child plans, and some Year 11s.
+let demoSubs = null;
+function demoForecast() {
+  if (demoSubs) return demoSubs;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const day = (months) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + months); d.setUTCDate(1 + Math.floor(rnd() * 27)); return d.toISOString().slice(0, 10); };
+  demoSubs = Array.from({ length: 60 }, (_, i) => {
+    const kids = rnd() > 0.7 ? 2 : 1;
+    const children = Array.from({ length: kids }, () => ({ yearGroup: 3 + Math.floor(rnd() * 9) }));
+    const price = kids === 2 ? 24.99 : 14.99;
+    const trialing = rnd() > 0.85;
+    return {
+      id: 'demo_' + i, status: trialing ? 'trialing' : 'active', monthlyPrice: price,
+      discount: !trialing && rnd() > 0.6 ? { percentOff: 50, endsAt: day(1 + Math.floor(rnd() * 4)) } : null,
+      trialEndsAt: trialing ? day(Math.floor(rnd() * 2)) : null,
+      cancelAt: rnd() > 0.95 ? day(2 + Math.floor(rnd() * 4)) : null,
+      children,
+    };
+  });
+  return demoSubs;
+}
+
 export function demoStats() {
   const mins = (Date.now() - started) / 60_000;
   const hour = new Date().getHours();
@@ -85,6 +109,7 @@ export function demoStats() {
     subscribers: { total: live.subs, paid: live.subs - 86, trialing: 86, trialsEndingSoon: 19, newToday: Math.round(dayFrac * 14) + 2, newTrialsToday: Math.round(dayFrac * 9) + 1, churnRate: 2.1, history: subsHist },
     active: { live: Math.round(byHour[hour] / 6 + rnd(0, 8)), today: activeToday, todayStudents: Math.round(activeToday * 0.82), todayParents: activeToday - Math.round(activeToday * 0.82), week: 2140, month: 3310, history: activeHist },
     usage: { sessionsToday, minutesToday: Math.round(sessionsToday * 23.4), avgSessionMinutes: 23.4, history: usageHist, byHour },
+    forecastRaw: demoForecast(),
     revenue: { currency: 'GBP', mrr: Math.round(live.subs * 11.4), today: Math.round(revHist.at(-1).value * dayFrac), month: Math.round(revHist.slice(-new Date().getDate()).reduce((a, b) => a + b.value, 0)), history: revHist },
     ai: {
       total: 1180 + byType.reduce((t, x) => t + x.value, 0),

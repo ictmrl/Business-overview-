@@ -18,6 +18,7 @@ import { fetchCosts, costsConfigured, resetCostsCache, costsFromStats } from './
 import { startUptime, uptimeSnapshot, checkAll, parseUrls } from './sources/uptime.js';
 import * as mail from './sources/email.js';
 import { tasksRouter, tasksSummary, overdueTasks } from './tasks.js';
+import { forecastRouter, setForecastData, normalizeForecast } from './forecast.js';
 import { pushRouter, checkForNotifications, badgeParts } from './push.js';
 import { cannedRouter } from './canned.js';
 import { marketingRouter, shareHandler } from './marketing/router.js';
@@ -139,6 +140,10 @@ async function collect() {
   // billing APIs are optional — on their own, or as a check alongside Tutorise.
   const fromTutorise = stats.costsRaw ? costsFromStats(stats.costsRaw, s.costs) : null;
   delete out.costsRaw;
+  // Forecast subscriptions: kept server-side for the Forecast tab, not sent in every snapshot.
+  const fc = normalizeForecast(stats.forecastRaw);
+  setForecastData(fc || [], fc ? (out.sources.stats?.state === 'demo' ? 'demo' : 'tutorise') : (out.sources.stats?.state === 'live' ? 'missing' : 'none'));
+  delete out.forecastRaw;
   let billing = null, billingError = '';
   if (costsConfigured(s.costs)) {
     try { billing = await fetchCosts(s.costs); billingError = billing.errors.join(' · '); }
@@ -381,6 +386,7 @@ api.use('/tasks', tasksRouter((summary) => {
 api.use('/push', pushRouter(() => snapshot));
 api.use('/canned', cannedRouter());
 api.use('/marketing', marketingRouter());
+api.use('/forecast', forecastRouter(() => snapshot));
 app.use('/api', api);
 
 // Static frontend

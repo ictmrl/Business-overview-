@@ -1,6 +1,7 @@
 import { areaChart, barChart, hBars, donut, ring, sparkline, uptimeStrip, countUp, compact, esc, hideTip } from './charts.js';
 import { REPEATS, statusOf, dueLabel, occurrences, summarise, addDays } from './tasks-core.js';
 import { renderMarketingView } from './marketing.js';
+import { renderForecastView } from './forecast.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -106,6 +107,7 @@ const I = {
   key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11a4 4 0 1 0-4 4"/><path d="M8 3a8 8 0 0 1 8 8v2"/><path d="M4 7a8 8 0 0 0-1 4c0 2 .5 3.5 1.3 5"/><path d="M12 11v3c0 3 1 5 2 7"/><path d="M16 17c0 1.5.3 3 1 4"/><path d="M20 11c0 2-.2 4 .5 6"/></svg>',
   reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 14-5-5 5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v6"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>',
+  forecast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/><path d="M15 8h4v4"/></svg>',
   megaphone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 8a5 5 0 0 1 0 8"/><path d="M18 5a9 9 0 0 1 0 14"/></svg>',
   tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="m9 15 2 2 4-4"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>',
@@ -216,6 +218,7 @@ async function offerPasskey() {
 const VIEWS = {
   overview: { title: 'Overview', icon: 'overview', render: renderOverview },
   tasks: { title: 'Tasks', icon: 'tasks', render: renderTasks },
+  forecast: { title: 'Forecast', icon: 'forecast', render: (el) => renderForecastView(el, { api, toast, $, $$, esc }) },
   inbox: { title: 'Inbox', icon: 'mail', render: renderInbox },
   marketing: { title: 'Marketing', icon: 'megaphone', render: (el) => renderMarketingView(el, { api, toast, $, $$, esc, getSnap: () => state.snap }) },
   ai: { title: 'AI Challenges', icon: 'ai', render: renderAI },
