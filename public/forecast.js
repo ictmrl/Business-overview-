@@ -71,6 +71,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
           <label class="check"><input type="checkbox" data-k="introExisting"> Current subscribers are on the offer too <span class="muted">(from when they joined, unless Tutorise reports a discount)</span></label>
           <div class="field"><label for="fa-price">Each new subscriber pays</label><div class="fc-input"><span>£</span><input type="number" id="fa-price" data-k="newSubPrice" min="0" step="0.01"><span>a month</span></div><span class="hint" id="fa-price-hint"></span></div>
           <div class="field"><label for="fa-start">Year 1 starts</label><div class="fc-input"><input type="month" id="fa-start" data-k="startMonth"></div><span class="hint">Fixed, so Year 1 stays put as the months pass.</span></div>
+          <div class="field"><label for="fa-end">Year 1 ends</label><div class="fc-input"><input type="month" id="fa-end" data-k="year1End"></div><span class="hint" id="fa-end-hint"></span></div>
           <label class="check"><input type="checkbox" data-k="pauseSummer"> No revenue in July and August</label>
           <label class="check"><input type="checkbox" data-k="year11Leave"> Year 11 students finish after June</label>
           <label class="check"><input type="checkbox" data-k="includeAi"> Include AI usage costs <span class="muted" id="fa-ai"></span></label>
@@ -135,6 +136,12 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   //   value  - actual revenue for months gone; the latest forecast from now on
   //   actual - money collected (whole month if gone, so far if current)
   const startMonth = () => data.assumptions.startMonth || data.plan?.start || thisMonth();
+  // Year 1 can run longer or shorter than 12 months (e.g. to finish at the end of a calendar year).
+  const year1Length = () => {
+    const e = data.assumptions.year1End;
+    const n = e ? monthsBetween(startMonth(), e) + 1 : 12;
+    return n >= 1 && n <= 24 ? n : 12;
+  };
 
   function monthRow(m, now) {
     const kind = monthsBetween(m, now) > 0 ? 'past' : m === now ? 'current' : 'future';
@@ -160,7 +167,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   function buildView() {
     const now = thisMonth(), first = startMonth();
     const yr = Number(now.slice(0, 4));
-    const lastNeeded = mode === 'calendar' ? `${yr + 4}-12` : addMonths(first, 59);
+    const n = year1Length();
+    const lastNeeded = mode === 'calendar' ? `${yr + 4}-12` : addMonths(first, n + 47);
     fc = buildForecast({ subscriptions: data.subscriptions, expenses: data.expenses, assumptions: data.assumptions, start: now, months: Math.max(12, monthsBetween(now, lastNeeded) + 1), aiMonthly: data.aiMonthly });
     const span = (rows) => `${monthLabel(rows[0].month, { month: 'short', year: 'numeric' })} – ${monthLabel(rows.at(-1).month, { month: 'short', year: 'numeric' })}`;
     const range = (from, n) => Array.from({ length: n }, (_, i) => monthRow(addMonths(from, i), now));
@@ -169,8 +177,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       const years = [1, 2, 3, 4].map((k) => ({ label: String(yr + k), sub: 'Jan – Dec', ...sumRows(range(`${yr + k}-01`, 12)) }));
       return { rows, years, first: { label: String(yr), sub: 'Jan – Dec', ...sumRows(rows) }, title: String(yr) };
     }
-    const rows = range(first, 12);
-    const years = [2, 3, 4, 5].map((k) => { const rs = range(addMonths(first, 12 * (k - 1)), 12); return { label: `Year ${k}`, sub: span(rs), ...sumRows(rs) }; });
+    const rows = range(first, n);
+    const years = [2, 3, 4, 5].map((k) => { const rs = range(addMonths(first, n + 12 * (k - 2)), 12); return { label: `Year ${k}`, sub: span(rs), ...sumRows(rs) }; });
     return { rows, years, first: { label: 'Year 1', sub: span(rows), ...sumRows(rows) }, title: 'Year 1' };
   }
 
@@ -245,6 +253,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     $('#fc-sub', el).textContent = mode === 'calendar' ? `January to December ${view.title}` : `${monthLabel(view.rows[0].month, { month: 'long', year: 'numeric' })} to ${monthLabel(view.rows.at(-1).month, { month: 'long', year: 'numeric' })}`;
     const joins = [0, 1, 2, 3, 4].map((y) => Math.round(fc.months.slice(12 * y, 12 * y + 12).reduce((x, r) => x + r.joined, 0)));
     $('#fa-growth-sum', el).textContent = joins.some(Boolean) ? `About ${joins.map((n, y) => `${n.toLocaleString('en-GB')} in year ${y + 1}`).join(', ')} (from now, none join in July and August).` : '';
+    const n1 = year1Length();
+    $('#fa-end-hint', el).textContent = `Year 1 is ${n1} month${n1 === 1 ? '' : 's'}${data.assumptions.year1End ? '' : ' (blank = 12)'}; later years are 12 months each.${data.assumptions.year1End && n1 !== monthsBetween(startMonth(), data.assumptions.year1End) + 1 ? ' That end month is out of range (1–24 months), so 12 is used.' : ''}`;
     $('#fa-price-hint', el).textContent = data.assumptions.newSubPrice == null ? `Blank = average full price now (${money(fc.newSubPrice, 2)})` : '';
 
     drawChart();
@@ -258,7 +268,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   async function savePlan(auto = false) {
     const first = startMonth(), now = thisMonth();
     const months = {};
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < year1Length() + 48; i++) {
       const m = addMonths(first, i);
       const r = monthRow(m, now);
       months[m] = { revenue: r.kind === 'past' ? r.actual : r.value, costs: r.costs };

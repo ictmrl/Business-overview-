@@ -27,6 +27,7 @@ export const DEFAULT_ASSUMPTIONS = {
   introPercent: 50,      // …at this % off, then pay full price
   introExisting: true,   // …and so do current subscribers with no discount reported
   startMonth: null,      // first month of Year 1 (YYYY-MM); fixed once set
+  year1End: null,        // last month of Year 1 (YYYY-MM); blank = 12 months
   newSubPrice: null,     // £/month each; null = average full price of current subscribers
   pauseSummer: true,     // no revenue in July and August
   year11Leave: true,     // Year 11 leave after June
