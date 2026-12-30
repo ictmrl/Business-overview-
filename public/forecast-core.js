@@ -233,6 +233,7 @@ export function buildForecast({ subscriptions = [], expenses = [], assumptions =
   return {
     months: out, events, assumptions: a, newSubPrice: newPrice,
     totals: { revenue: sum('revenue'), costs: sum('costs'), net: sum('net'), full: sum('full'), discounted: sum('discounted'), trials: sum('trials'), growth: sum('growth') },
+    subscriptions: subs,
     counts: { paying: paying.length, trialing: subs.length - paying.length, discounted: subs.filter((s) => s.discount).length },
   };
 }

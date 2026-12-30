@@ -1,6 +1,6 @@
 // Forecast tab: revenue for the next 12 months from Tutorise's subscriptions,
 // with monthly cost line items and adjustable assumptions.
-import { buildForecast, FREQUENCIES, addMonths, monthLabel, monthsBetween, expenseInMonth } from './forecast-core.js';
+import { buildForecast, subscriptionMonth, FREQUENCIES, addMonths, monthLabel, monthsBetween, expenseInMonth } from './forecast-core.js';
 import { showTip, hideTip, compact } from './charts.js';
 
 const SERIES = [
@@ -78,6 +78,10 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
         </div>
       </div>
     </div>
+    <div class="card">
+      <div class="card-head"><h3>Subscriptions in this forecast</h3><span class="sub" id="fc-subs-sub">from Tutorise</span></div>
+      <div class="fc-table-wrap"><table class="fc-table" id="fc-subs"></table></div>
+    </div>
     <dialog class="task-dialog" id="fc-dlg">
       <form method="dialog" id="fc-form">
         <h3 id="fc-dlg-title">Add cost</h3>
@@ -138,8 +142,10 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   const startMonth = () => data.assumptions.startMonth || data.plan?.start || thisMonth();
   // Year 1 can run longer or shorter than 12 months (e.g. to finish at the end of a calendar year).
   const year1Length = () => {
-    const e = data.assumptions.year1End;
-    const n = e ? monthsBetween(startMonth(), e) + 1 : 12;
+    // Default: Year 1 ends in December, at least 12 months after it starts
+    // (Dec 2026 start → Dec 2027, 13 months; a January start → 12 months).
+    const e = data.assumptions.year1End || `${addMonths(startMonth(), 11).slice(0, 4)}-12`;
+    const n = monthsBetween(startMonth(), e) + 1;
     return n >= 1 && n <= 24 ? n : 12;
   };
 
@@ -254,13 +260,38 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     const joins = [0, 1, 2, 3, 4].map((y) => Math.round(fc.months.slice(12 * y, 12 * y + 12).reduce((x, r) => x + r.joined, 0)));
     $('#fa-growth-sum', el).textContent = joins.some(Boolean) ? `About ${joins.map((n, y) => `${n.toLocaleString('en-GB')} in year ${y + 1}`).join(', ')} (from now, none join in July and August).` : '';
     const n1 = year1Length();
-    $('#fa-end-hint', el).textContent = `Year 1 is ${n1} month${n1 === 1 ? '' : 's'}${data.assumptions.year1End ? '' : ' (blank = 12)'}; later years are 12 months each.${data.assumptions.year1End && n1 !== monthsBetween(startMonth(), data.assumptions.year1End) + 1 ? ' That end month is out of range (1–24 months), so 12 is used.' : ''}`;
+    $('#fa-end-hint', el).textContent = `Year 1 is ${n1} month${n1 === 1 ? '' : 's'}${data.assumptions.year1End ? '' : ' (blank = to the December after it starts)'}; later years are 12 months each.${data.assumptions.year1End && n1 !== monthsBetween(startMonth(), data.assumptions.year1End) + 1 ? ' That end month is out of range (1–24 months), so 12 is used.' : ''}`;
     $('#fa-price-hint', el).textContent = data.assumptions.newSubPrice == null ? `Blank = average full price now (${money(fc.newSubPrice, 2)})` : '';
 
     drawChart();
     drawTable();
     drawEvents();
     drawCosts();
+    drawSubs();
+  }
+
+  // What each subscription contributes this month, so the forecast's figure can be checked.
+  function drawSubs() {
+    const t = $('#fc-subs', el);
+    const list = fc.subscriptions || [];
+    const m = thisMonth(), conv = (Number(fc.assumptions.trialConversion) || 0) / 100;
+    const day = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+    let total = 0;
+    const rows = list.map((s) => {
+      const r = subscriptionMonth(s, m, m, fc.assumptions);
+      const v = s.status === 'trialing' ? r.amount * conv : r.amount;
+      total += v;
+      const d = s.discount;
+      const offer = d ? `${d.percentOff ? `${d.percentOff}% off` : `${money(d.amountOff, 2)} off`}${d.endsAt ? ` until ${day(d.endsAt)}` : ' (no end date)'}${d.intro ? ' · introductory offer (assumed)' : ' · from Tutorise'}` : 'None';
+      const kids = (s.children || []).length ? (s.children || []).map((c) => (c.yearGroup == null ? '?' : `Y${c.yearGroup}`)).join(', ') : '—';
+      return `<tr><td>${esc(s.status === 'trialing' ? `Trial${s.trialEndsAt ? ` to ${day(s.trialEndsAt)}` : ''}` : 'Paying')}${s.cancelAt ? ` <span class="muted">· cancels ${esc(day(s.cancelAt))}</span>` : ''}</td>
+        <td>${esc(money(Number(s.monthlyPrice) || 0, 2))}</td><td>${esc(offer)}</td><td>${esc(kids)}</td><td>${esc(day(s.startedAt) || '—')}</td>
+        <td>${esc(money(v, 2))}${s.status === 'trialing' ? ` <span class="muted">(${Math.round(conv * 100)}% chance)</span>` : ''}</td></tr>`;
+    }).join('');
+    $('#fc-subs-sub', el).textContent = `${list.length} from Tutorise · ${monthLabel(m, { month: 'long', year: 'numeric' })}`;
+    t.innerHTML = list.length ? `<thead><tr><th>Status</th><th>Full price</th><th>Discount</th><th>Children</th><th>Started</th><th>This month</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr><td colspan="5">Existing subscriptions this month</td><td>${esc(money(total, 2))}</td></tr></tfoot>`
+      : '<tbody><tr><td class="muted">No subscriptions received from Tutorise.</td></tr></tbody>';
   }
 
   // Save the forecast as the plan: months gone keep their actual revenue,
