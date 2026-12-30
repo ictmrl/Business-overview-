@@ -57,7 +57,15 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
         <div class="fc-assume" id="fc-assume">
           <div class="field"><label for="fa-conv">Trials that become paid</label><div class="fc-input"><input type="number" id="fa-conv" data-k="trialConversion" min="0" max="100" step="5"><span>%</span></div></div>
           <div class="field"><label for="fa-churn">Monthly cancellations (besides Year 11)</label><div class="fc-input"><input type="number" id="fa-churn" data-k="churn" min="0" max="100" step="0.5"><span>% a month</span></div></div>
-          <div class="field"><label for="fa-new">New subscribers</label><div class="fc-input"><input type="number" id="fa-new" data-k="newPerMonth" min="0" step="1"><span>a month</span></div></div>
+          <div class="field"><label>New subscribers</label>
+            <div class="seg" id="fa-gmode"><button type="button" data-g="flat">Same each month</button><button type="button" data-g="ramp">Growing</button></div>
+            <div class="fc-input" id="fa-flat" style="margin-top:8px"><input type="number" id="fa-new" data-k="newPerMonth" min="0" step="1"><span>a month</span></div>
+            <div id="fa-ramp" hidden style="margin-top:8px">
+              <div class="fc-years-in">${[1, 2, 3, 4, 5].map((y) => `<label>Year ${y}<input type="number" min="0" step="1" data-gy="${y - 1}"></label>`).join('')}</div>
+              <span class="hint">New subscribers a month in each year. The rate rises gradually between years rather than jumping.</span>
+            </div>
+            <span class="hint" id="fa-growth-sum"></span>
+          </div>
           <div class="field"><label for="fa-price">Each new subscriber pays</label><div class="fc-input"><span>£</span><input type="number" id="fa-price" data-k="newSubPrice" min="0" step="0.01"><span>a month</span></div><span class="hint" id="fa-price-hint"></span></div>
           <label class="check"><input type="checkbox" data-k="pauseSummer"> No revenue in July and August</label>
           <label class="check"><input type="checkbox" data-k="year11Leave"> Year 11 students finish after June</label>
@@ -100,6 +108,11 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       if (i.type === 'checkbox') i.checked = !!a[i.dataset.k];
       else if (document.activeElement !== i) i.value = a[i.dataset.k] ?? '';
     });
+    const ramp = a.growthMode === 'ramp';
+    $$('#fa-gmode button', el).forEach((b) => b.classList.toggle('on', b.dataset.g === (ramp ? 'ramp' : 'flat')));
+    $('#fa-flat', el).hidden = ramp;
+    $('#fa-ramp', el).hidden = !ramp;
+    $$('#fa-ramp [data-gy]', el).forEach((i) => { if (document.activeElement !== i) i.value = (a.growthByYear || [])[+i.dataset.gy] ?? 0; });
     $('#fa-ai', el).textContent = data.aiMonthly != null ? `(about ${money(data.aiMonthly)} a month at the current rate)` : '(no AI cost estimate yet)';
   }
 
@@ -110,7 +123,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   function buildView() {
     const start = thisMonth();
     fc = buildForecast({ subscriptions: data.subscriptions, expenses: data.expenses, assumptions: data.assumptions, start, months: 72, aiMonthly: data.aiMonthly });
-    const sumRows = (rows) => rows.reduce((t, r) => ({ revenue: t.revenue + r.revenue, costs: t.costs + r.costs, net: t.net + r.net }), { revenue: 0, costs: 0, net: 0 });
+    const sumRows = (rows) => rows.reduce((t, r) => ({ revenue: t.revenue + r.revenue, costs: t.costs + r.costs, net: t.net + r.net, joined: t.joined + (r.joined || 0) }), { revenue: 0, costs: 0, net: 0, joined: 0 });
     const span = (rows) => `${monthLabel(rows[0].month, { month: 'short', year: 'numeric' })} – ${monthLabel(rows.at(-1).month, { month: 'short', year: 'numeric' })}`;
     let rows, years;
     if (mode === 'calendar') {
@@ -158,6 +171,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     $('#fc-now', el).textContent = money(now.revenue);
     $('#fc-now-s', el).textContent = data.revenueThisMonth != null ? `${money(data.revenueThisMonth)} collected so far` : 'forecast for the month';
     $('#fc-sub', el).textContent = mode === 'calendar' ? `January to December ${view.title}` : `${monthLabel(view.rows[0].month, { month: 'long', year: 'numeric' })} to ${monthLabel(view.rows.at(-1).month, { month: 'long', year: 'numeric' })}`;
+    const joins = [0, 1, 2, 3, 4].map((y) => Math.round(fc.months.slice(12 * y, 12 * y + 12).reduce((t, r) => t + r.joined, 0)));
+    $('#fa-growth-sum', el).textContent = joins.some(Boolean) ? `About ${joins.map((n, y) => `${n.toLocaleString('en-GB')} in year ${y + 1}`).join(', ')} (from now, none join in July and August).` : '';
     $('#fa-price-hint', el).textContent = data.assumptions.newSubPrice == null ? `Blank = average full price now (${money(fc.newSubPrice, 2)})` : '';
 
     drawChart();
@@ -222,7 +237,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
         ${cell(r.revenue)}<td title="${esc(r.costItems.map((c) => `${c.name}: ${money(c.amount, 2)}`).join('\n'))}">${esc(money(r.costs))}</td>
         ${cell(r.net, r.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`;
     }).join('');
-    const yearRow = (y, cls) => { run = cls === 'first' ? run : run + y.net; return `<tr class="fc-year ${cls}"><td>${esc(y.label)} <span class="muted">${esc(y.sub)}</span></td>
+    const yearRow = (y, cls) => { run = cls === 'first' ? run : run + y.net; return `<tr class="fc-year ${cls}"><td>${esc(y.label)} <span class="muted">${esc(y.sub)}${Math.round(y.joined) ? ` · +${Math.round(y.joined).toLocaleString('en-GB')} new` : ''}</span></td>
       ${cell(y.revenue)}${cell(y.costs)}${cell(y.net, y.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`; };
     const first = yearRow(view.first, 'first');
     const later = view.years.map((y) => yearRow(y, '')).join('');
@@ -311,18 +326,36 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     } catch (e) { $('#ff-err', el).textContent = e.message; }
   });
 
-  // Assumptions: update the forecast as you type, save shortly after.
+  // Assumptions: update the forecast as you type, save shortly after. Changes
+  // made in quick succession are combined into one save, so none are lost.
+  let pending = {};
+  const flush = () => {
+    const body = pending; pending = {};
+    if (Object.keys(body).length) return api('/api/forecast/assumptions', { method: 'PUT', body }).catch((e) => toast('Could not save: ' + e.message));
+  };
+  const saveAssumption = (patch) => {
+    data.assumptions = { ...data.assumptions, ...patch };
+    pending = { ...pending, ...patch };
+    draw();
+    clearTimeout(saveT);
+    saveT = setTimeout(flush, 500);
+  };
   $$('#fc-assume [data-k]', el).forEach((i) => {
     const ev = i.type === 'checkbox' ? 'change' : 'input';
     i.addEventListener(ev, () => {
       const k = i.dataset.k;
       const v = i.type === 'checkbox' ? i.checked : i.value === '' ? (k === 'newSubPrice' ? null : 0) : Number(i.value);
-      data.assumptions = { ...data.assumptions, [k]: v };
-      draw();
-      clearTimeout(saveT);
-      saveT = setTimeout(() => api('/api/forecast/assumptions', { method: 'PUT', body: { [k]: v } }).catch((e) => toast('Could not save: ' + e.message)), 500);
+      saveAssumption({ [k]: v });
     });
   });
+
+  $$('#fa-gmode button', el).forEach((b) => (b.onclick = () => { saveAssumption({ growthMode: b.dataset.g }); fillAssumptions(); }));
+  $$('#fa-ramp [data-gy]', el).forEach((i) => i.addEventListener('input', () => {
+    const g = [...(data.assumptions.growthByYear || [0, 0, 0, 0, 0])];
+    while (g.length < 5) g.push(0);
+    g[+i.dataset.gy] = i.value === '' ? 0 : Math.max(0, Number(i.value));
+    saveAssumption({ growthByYear: g });
+  }));
 
   const onResize = () => { if (fc) drawChart(); };
   window.addEventListener('resize', onResize);
@@ -336,7 +369,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       if (dlg.open) return;
       clearTimeout(load.t); load.t = setTimeout(load, 2000);
     },
-    destroy: () => { window.removeEventListener('resize', onResize); clearTimeout(saveT); hideTip(); },
+    destroy: () => { window.removeEventListener('resize', onResize); clearTimeout(saveT); flush(); hideTip(); },
   };
 }
 

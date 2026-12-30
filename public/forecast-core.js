@@ -20,7 +20,9 @@
 export const DEFAULT_ASSUMPTIONS = {
   trialConversion: 50,   // % of current trials that become paid
   churn: 0,              // % of paying subscribers lost per month (besides Year 11)
-  newPerMonth: 0,        // new paying subscribers per month
+  newPerMonth: 0,        // new paying subscribers per month ('flat' growth)
+  growthMode: 'flat',    // 'flat': the same number every month; 'ramp': per-year rates, rising smoothly
+  growthByYear: [2, 6, 12, 20, 30], // 'ramp': new subscribers a month in years 1-5
   newSubPrice: null,     // £/month each; null = average full price of current subscribers
   pauseSummer: true,     // no revenue in July and August
   year11Leave: true,     // Year 11 leave after June
@@ -94,6 +96,24 @@ export function subscriptionMonth(sub, m, start, a = DEFAULT_ASSUMPTIONS) {
   return { amount: net, full: 0, discounted: net };
 }
 
+/**
+ * New subscribers joining in month k (0 = this month, which gets none).
+ * 'ramp': each year's rate applies at the middle of that year, with straight
+ * lines in between, so the rate rises month by month rather than jumping.
+ */
+export function newSubsInMonth(k, a) {
+  if (k <= 0) return 0;
+  if (a.growthMode !== 'ramp') return Math.max(0, Number(a.newPerMonth) || 0);
+  const g = (Array.isArray(a.growthByYear) ? a.growthByYear : []).map((v) => Math.max(0, Number(v) || 0));
+  if (!g.length) return 0;
+  const mid = (y) => y * 12 + 5.5;              // middle month of year y (0-based)
+  if (k <= mid(0)) return g[0];
+  for (let y = 0; y < g.length - 1; y++) {
+    if (k <= mid(y + 1)) return g[y] + (g[y + 1] - g[y]) * ((k - mid(y)) / 12);
+  }
+  return g.at(-1);
+}
+
 export function expenseInMonth(e, m) {
   const amt = num(e.amount) || 0;
   if (!amt || !e.startMonth) return 0;
@@ -118,23 +138,26 @@ export function buildForecast({ subscriptions = [], expenses = [], assumptions =
   const paying = subs.filter((s) => s.status === 'active');
   const avgPrice = paying.length ? paying.reduce((x, s) => x + (num(s.monthlyPrice) || 0), 0) / paying.length : 0;
   const newPrice = num(a.newSubPrice) ?? avgPrice;
-  const newPer = Math.max(0, Number(a.newPerMonth) || 0);
   const ai = a.includeAi && num(aiMonthly) ? num(aiMonthly) : 0;
 
   const out = [];
-  let joined = 0, cumulative = 0;
+  let newSubs = 0, cumulative = 0;
   for (let k = 0; k < months; k++) {
     const m = addMonths(start, k);
     const keep = (1 - churn) ** k;
-    const row = { month: m, full: 0, discounted: 0, trials: 0, growth: 0, revenue: 0, costs: 0, costItems: [], net: 0, cumulative: 0, paused: a.pauseSummer && (calMonth(m) === 7 || calMonth(m) === 8) };
+    const row = { month: m, full: 0, discounted: 0, trials: 0, growth: 0, joined: 0, newSubs: 0, revenue: 0, costs: 0, costItems: [], net: 0, cumulative: 0, paused: a.pauseSummer && (calMonth(m) === 7 || calMonth(m) === 8) };
     for (const s of subs) {
       const r = subscriptionMonth(s, m, start, a);
       if (s.status === 'trialing') row.trials += r.amount * conv * keep;
       else { row.full += r.full * keep; row.discounted += r.discounted * keep; }
     }
-    if (k > 0 && !row.paused) joined += newPer;
-    // New subscribers: from next month, each at the average price, with churn from when they join.
-    if (!row.paused && joined) row.growth = joined * newPrice * (churn ? (1 - churn) ** Math.max(0, k - 1) : 1);
+    // New subscribers: none join in the summer pause; each pays the average
+    // price from the month they join, and monthly churn applies from then.
+    newSubs *= 1 - churn;
+    row.joined = row.paused ? 0 : newSubsInMonth(k, a);
+    newSubs += row.joined;
+    row.newSubs = newSubs;
+    if (!row.paused) row.growth = newSubs * newPrice;
     row.revenue = row.full + row.discounted + row.trials + row.growth;
     for (const e of expenses) {
       const c = expenseInMonth(e, m);

@@ -84,6 +84,8 @@ function cleanAssumptions(b) {
   if ('churn' in b) out.churn = pct(b.churn);
   if ('newPerMonth' in b) out.newPerMonth = Math.max(0, Math.min(10000, num(b.newPerMonth) ?? 0));
   if ('newSubPrice' in b) out.newSubPrice = b.newSubPrice === '' || b.newSubPrice == null ? null : Math.max(0, num(b.newSubPrice) ?? 0);
+  if ('growthMode' in b) out.growthMode = b.growthMode === 'ramp' ? 'ramp' : 'flat';
+  if ('growthByYear' in b && Array.isArray(b.growthByYear)) out.growthByYear = b.growthByYear.slice(0, 5).map((v) => Math.max(0, Math.min(100000, num(v) ?? 0)));
   for (const k of ['pauseSummer', 'year11Leave', 'includeAi']) if (k in b) out[k] = !!b[k];
   return out;
 }

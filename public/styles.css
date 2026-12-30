@@ -648,3 +648,8 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
 .fc-table tr.fc-years-head th { text-align: left; padding-top: 18px; }
 .fc-table tr.actual td:first-child .muted { color: var(--series-5); }
 .forecast .card-head { flex-wrap: wrap; }
+.fc-years-in { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.fc-years-in label { display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.fc-years-in input { padding: 8px 8px; }
+#fa-growth-sum { display: block; margin-top: 8px; }
+#fa-gmode { justify-self: start; }

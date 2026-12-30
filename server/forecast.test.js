@@ -88,3 +88,23 @@ test('five-year run: younger children reach Year 11 and leave later', () => {
   assert.equal(at('2030-07'), 0);   // finished after June 2030
   assert.equal(f.months.length, 72);
 });
+
+test('growing new subscribers: rate rises smoothly from year to year', async () => {
+  const { newSubsInMonth } = await import('../public/forecast-core.js');
+  const a = { growthMode: 'ramp', growthByYear: [2, 8, 8, 8, 8] };
+  assert.equal(newSubsInMonth(0, a), 0);      // none this month
+  assert.equal(newSubsInMonth(3, a), 2);      // early year 1: year 1 rate
+  assert.equal(newSubsInMonth(17.5, a), 8);   // middle of year 2: year 2 rate
+  const mid = newSubsInMonth(11.5, a);        // year boundary: half way
+  assert.equal(mid, 5);
+  assert.ok(newSubsInMonth(9, a) > 2 && newSubsInMonth(9, a) < 5);
+  const f = buildForecast({ subscriptions: [], start, months: 24, assumptions: { ...a, newSubPrice: 10, pauseSummer: false } });
+  const y1 = f.months.slice(0, 12).reduce((t, r) => t + r.joined, 0);
+  const y2 = f.months.slice(12, 24).reduce((t, r) => t + r.joined, 0);
+  assert.ok(y1 > 22 && y1 < 40, `year 1 joins ${y1}`);
+  assert.ok(y2 > 80, `year 2 joins ${y2}`);
+  assert.equal(Math.round(f.months[23].growth), Math.round(f.months[23].newSubs * 10));
+  // Nobody joins in the summer pause.
+  const p = buildForecast({ subscriptions: [], start, months: 12, assumptions: { ...a } });
+  assert.equal(p.months.find((r) => r.month === '2027-07').joined, 0);
+});
