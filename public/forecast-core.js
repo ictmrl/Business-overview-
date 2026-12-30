@@ -57,7 +57,7 @@ export function yearGroupAt(yearGroup, start, m) {
 }
 
 /** The first month a child no longer counts (July after their Year 11 June), or null. */
-export function leaveMonth(yearGroup, start, horizon = 24) {
+export function leaveMonth(yearGroup, start, horizon = 120) {
   if (yearGroup == null || !Number.isFinite(Number(yearGroup))) return null;
   // In July or August a Year 11 has already finished.
   if ((calMonth(start) === 7 || calMonth(start) === 8) && Number(yearGroup) >= 11) return start;

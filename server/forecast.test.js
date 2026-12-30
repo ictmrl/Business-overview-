@@ -79,3 +79,12 @@ test('costs: monthly, quarterly, annual, one-off and AI estimate', () => {
 test('family plan without year groups is never ended by the Year 11 rule', () => {
   assert.equal(subscriptionMonth({ status: 'active', monthlyPrice: 9 }, '2027-09', start, A).amount, 9);
 });
+
+test('five-year run: younger children reach Year 11 and leave later', () => {
+  const s = { status: 'active', monthlyPrice: 10, children: [{ yearGroup: 8 }] };
+  const f = buildForecast({ subscriptions: [s], start, months: 72, assumptions: { pauseSummer: false } });
+  const at = (m) => f.months.find((r) => r.month === m).revenue;
+  assert.equal(at('2030-06'), 10);  // Year 8 now (2026/27), Year 11 in 2029/30
+  assert.equal(at('2030-07'), 0);   // finished after June 2030
+  assert.equal(f.months.length, 72);
+});

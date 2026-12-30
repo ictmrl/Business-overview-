@@ -88,6 +88,16 @@ function cleanAssumptions(b) {
   return out;
 }
 
+const byMonth = (history) => {
+  const out = {};
+  for (const d of Array.isArray(history) ? history : []) {
+    if (!d?.date || !Number.isFinite(Number(d.value))) continue;
+    const m = String(d.date).slice(0, 7);
+    out[m] = Math.round(((out[m] || 0) + Number(d.value)) * 100) / 100;
+  }
+  return out;
+};
+
 export function forecastRouter(getSnapshot) {
   const r = express.Router();
 
@@ -102,6 +112,9 @@ export function forecastRouter(getSnapshot) {
       assumptions: { ...DEFAULT_ASSUMPTIONS, ...f.assumptions },
       aiMonthly: snap.costs?.projectedGbp ?? snap.costs?.projected ?? null,
       revenueThisMonth: snap.revenue?.month ?? null,
+      // Actuals by month (YYYY-MM -> £) for months already gone in the calendar-year view.
+      revenueByMonth: byMonth(snap.revenue?.history),
+      aiByMonth: byMonth(snap.costs?.history),
       currency: snap.revenue?.currency || 'GBP',
     });
   });

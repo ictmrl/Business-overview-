@@ -642,3 +642,9 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
 .fc-assume .check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13.5px; }
 @media (max-width: 1100px) { .fc-heroes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fc-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .fc-heroes { grid-template-columns: minmax(0, 1fr); } .mini-hero .v { font-size: 26px; } }
+.fc-table tr.fc-year td { font-weight: 650; border-top: 1px solid var(--border-strong); }
+.fc-table tr.fc-year.first td { background: color-mix(in srgb, var(--series-1) 7%, transparent); }
+.fc-table tr.fc-year td .muted { font-weight: 400; font-size: 12px; margin-left: 4px; }
+.fc-table tr.fc-years-head th { text-align: left; padding-top: 18px; }
+.fc-table tr.actual td:first-child .muted { color: var(--series-5); }
+.forecast .card-head { flex-wrap: wrap; }
