@@ -159,6 +159,7 @@ One entry per active or trialing subscription. No names or emails. Prices in pou
       "status": "active",                       // active | trialing
       "monthlyPrice": 14.99,                   // FULL price per month, before discounts (annual plans: price / 12)
       "discount": { "percentOff": 50, "endsAt": "2027-03-05" },  // or amountOff (per month); endsAt null = never ends; null if none
+      "startedAt": "2026-12-03",                // when they first started paying (or started the trial)
       "trialEndsAt": null,                     // YYYY-MM-DD when trialing
       "cancelAt": null,                        // YYYY-MM-DD if set to cancel
       "children": [ { "yearGroup": 11 }, { "yearGroup": 7 } ]   // add monthlyPrice per child if billing is per child

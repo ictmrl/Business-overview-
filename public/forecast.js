@@ -68,6 +68,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
             <span class="hint" id="fa-growth-sum"></span>
           </div>
           <div class="field"><label for="fa-intro">New subscribers’ introductory offer</label><div class="fc-input"><input type="number" id="fa-intro-pct" data-k="introPercent" min="0" max="100" step="5"><span>% off for</span><input type="number" id="fa-intro" data-k="introMonths" min="0" max="24" step="1"><span>months, then full price</span></div></div>
+          <label class="check"><input type="checkbox" data-k="introExisting"> Current subscribers are on the offer too <span class="muted">(from when they joined, unless Tutorise reports a discount)</span></label>
           <div class="field"><label for="fa-price">Each new subscriber pays</label><div class="fc-input"><span>£</span><input type="number" id="fa-price" data-k="newSubPrice" min="0" step="0.01"><span>a month</span></div><span class="hint" id="fa-price-hint"></span></div>
           <div class="field"><label for="fa-start">Year 1 starts</label><div class="fc-input"><input type="month" id="fa-start" data-k="startMonth"></div><span class="hint">Fixed, so Year 1 stays put as the months pass.</span></div>
           <label class="check"><input type="checkbox" data-k="pauseSummer"> No revenue in July and August</label>
@@ -107,7 +108,11 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     }
     fillAssumptions();
     draw();
-    if (!data.plan && data.source === 'tutorise' && data.subscriptions.length) savePlan(true).catch(() => {});
+    // Save the first plan automatically once real data arrives. While it is
+    // still in its first month, an automatic plan keeps up with the forecast
+    // (nothing has happened yet to compare against).
+    const fresh = data.plan?.auto && data.plan.start === thisMonth();
+    if ((!data.plan || fresh) && data.source === 'tutorise' && data.subscriptions.length) savePlan(true).catch(() => {});
   }
 
   function fillAssumptions() {
@@ -329,7 +334,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       const tag = r.kind === 'past' ? '' : r.kind === 'current' ? ' <span class="muted">this month</span>' : r.paused ? ' <span class="muted">paused</span>' : '';
       // Actual: collected for months gone; for this month and later, the latest forecast (shown softer).
       const actualCell = r.kind === 'past' ? cell(r.actual)
-        : `<td class="fc-fore" title="${r.kind === 'current' ? `Forecast for the month · ${esc(money(r.actual || 0))} collected so far` : 'Latest forecast'}">${esc(money(r.value))}${r.kind === 'current' ? `<div class="fc-sofar">${esc(money(r.actual || 0))} so far</div>` : ''}</td>`;
+        : r.kind === 'current' ? `<td title="Collected so far this month">${esc(money(r.actual || 0))}<div class="fc-sofar">so far · forecast ${esc(money(r.value))}</div></td>`
+        : `<td class="fc-fore" title="Latest forecast">${esc(money(r.value))}</td>`;
       return `<tr class="${r.paused && r.kind !== 'past' ? 'paused' : ''} ${r.kind}"><td>${esc(monthLabel(r.month, { month: 'short', year: 'numeric' }))}${tag}</td>
         ${cell(r.plan)}${actualCell}${varCell(r.plan == null ? null : r.value - r.plan, r.plan, r.kind !== 'past')}
         <td title="${esc(r.costItems.map((c) => `${c.name}: ${money(c.amount, 2)}`).join('\n'))}">${esc(money(r.costs))}</td>

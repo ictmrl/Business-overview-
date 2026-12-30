@@ -18,6 +18,7 @@ Return one entry per subscription whose status is **active** or **trialing**. Do
       "discount": { "percentOff": 50, "endsAt": "2027-03-05" },
       "trialEndsAt": null,
       "cancelAt": null,
+      "startedAt": "2026-12-03",
       "children": [ { "yearGroup": 11 }, { "yearGroup": 7 } ]
     }
   ]
@@ -35,6 +36,7 @@ Field rules:
   - Look for the discount wherever we store it: our own database, or the Stripe subscription/customer discount (`discount.end`, or the coupon's `duration_in_months` from when it started). Ignore one-off ("once") coupons that have already been used.
 - `trialEndsAt`: YYYY-MM-DD the trial ends, for trialing subscriptions; otherwise `null`.
 - `cancelAt`: YYYY-MM-DD if the subscription is set to cancel (`cancel_at` / `cancel_at_period_end` → current period end); otherwise `null`.
+- `startedAt`: YYYY-MM-DD the subscription started (Stripe `start_date`, or the trial start for a trial). The dashboard uses it to work out when an introductory half-price offer ends.
 - `children`: one entry per child (student) on this subscription, with `yearGroup` as a number (Year 7 = 7, Reception = 0). Use `null` if unknown.
   - If we bill **per child**, also give each child's share: `{ "yearGroup": 11, "monthlyPrice": 7.50 }`. If we bill **per family**, leave `monthlyPrice` off the children.
 

@@ -19,7 +19,7 @@ test('months and year groups', () => {
 
 test('half price until the discount ends, then full price', () => {
   const s = { status: 'active', monthlyPrice: 20, discount: { percentOff: 50, endsAt: '2027-03-05' }, children: [{ yearGroup: 8 }] };
-  const f = buildForecast({ subscriptions: [s], start });
+  const f = buildForecast({ subscriptions: [s], start, assumptions: { introExisting: false } });
   const r = rev(f);
   assert.equal(r['2026-12'], 10);
   assert.equal(r['2027-02'], 10);
@@ -34,30 +34,30 @@ test('Year 11 leave after June; family plan keeps paying while a younger child r
   const y11 = { status: 'active', monthlyPrice: 15, children: [{ yearGroup: 11 }] };
   const family = { status: 'active', monthlyPrice: 25, children: [{ yearGroup: 11 }, { yearGroup: 7 }] };
   const perChild = { status: 'active', monthlyPrice: 30, children: [{ yearGroup: 11, monthlyPrice: 15 }, { yearGroup: 9, monthlyPrice: 15 }] };
-  const r = rev(buildForecast({ subscriptions: [y11, family, perChild], start }));
+  const r = rev(buildForecast({ subscriptions: [y11, family, perChild], start, assumptions: { introExisting: false } }));
   assert.equal(r['2027-06'], 15 + 25 + 30);
   assert.equal(r['2027-09'], 0 + 25 + 15);
-  const off = rev(buildForecast({ subscriptions: [y11], start, assumptions: { year11Leave: false } }));
+  const off = rev(buildForecast({ subscriptions: [y11], start, assumptions: { year11Leave: false, introExisting: false } }));
   assert.equal(off['2027-09'], 15);
 });
 
 test('trials pay from the month they end, at the conversion rate', () => {
   const t = { status: 'trialing', monthlyPrice: 20, trialEndsAt: '2027-01-10', children: [{ yearGroup: 6 }] };
-  const r = rev(buildForecast({ subscriptions: [t], start, assumptions: { trialConversion: 50 } }));
+  const r = rev(buildForecast({ subscriptions: [t], start, assumptions: { trialConversion: 50, introExisting: false } }));
   assert.equal(r['2026-12'], 0);
   assert.equal(r['2027-01'], 10);
 });
 
 test('cancellations, churn and new subscribers', () => {
   const c = { status: 'active', monthlyPrice: 10, cancelAt: '2027-02-15' };
-  const r = rev(buildForecast({ subscriptions: [c], start, assumptions: { pauseSummer: false } }));
+  const r = rev(buildForecast({ subscriptions: [c], start, assumptions: { pauseSummer: false, introExisting: false } }));
   assert.equal(r['2027-02'], 10);
   assert.equal(r['2027-03'], 0);
-  const g = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 10 }], start, assumptions: { newPerMonth: 2, pauseSummer: false, introMonths: 0 } });
+  const g = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 10 }], start, assumptions: { newPerMonth: 2, pauseSummer: false, introMonths: 0, introExisting: false } });
   assert.equal(g.months[0].growth, 0);
   assert.equal(g.months[1].growth, 20);
   assert.equal(g.months[2].growth, 40);
-  const ch = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 100 }], start, assumptions: { churn: 10, pauseSummer: false } });
+  const ch = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 100 }], start, assumptions: { churn: 10, pauseSummer: false, introExisting: false } });
   assert.equal(Math.round(ch.months[2].revenue), 81);
 });
 
@@ -68,7 +68,7 @@ test('costs: monthly, quarterly, annual, one-off and AI estimate', () => {
   assert.equal(expenseInMonth({ amount: 30, frequency: 'quarterly', startMonth: '2026-12' }, '2027-02'), 0);
   assert.equal(expenseInMonth({ amount: 120, frequency: 'annual', startMonth: '2026-06' }, '2027-06'), 120);
   assert.equal(expenseInMonth({ amount: 99, frequency: 'once', startMonth: '2027-02' }, '2027-02'), 99);
-  const f = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 50 }], expenses: [{ name: 'Railway', amount: 5, frequency: 'monthly', startMonth: '2026-01' }], start, aiMonthly: 30, assumptions: { pauseSummer: false } });
+  const f = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 50 }], expenses: [{ name: 'Railway', amount: 5, frequency: 'monthly', startMonth: '2026-01' }], start, aiMonthly: 30, assumptions: { pauseSummer: false, introExisting: false } });
   assert.equal(f.months[0].costs, 35);
   assert.equal(f.months[0].net, 15);
   assert.equal(f.totals.net, 15 * 12);
@@ -82,7 +82,7 @@ test('family plan without year groups is never ended by the Year 11 rule', () =>
 
 test('five-year run: younger children reach Year 11 and leave later', () => {
   const s = { status: 'active', monthlyPrice: 10, children: [{ yearGroup: 8 }] };
-  const f = buildForecast({ subscriptions: [s], start, months: 72, assumptions: { pauseSummer: false } });
+  const f = buildForecast({ subscriptions: [s], start, months: 72, assumptions: { pauseSummer: false, introExisting: false } });
   const at = (m) => f.months.find((r) => r.month === m).revenue;
   assert.equal(at('2030-06'), 10);  // Year 8 now (2026/27), Year 11 in 2029/30
   assert.equal(at('2030-07'), 0);   // finished after June 2030
@@ -115,4 +115,16 @@ test('new subscribers pay half price for their first three months', () => {
   assert.equal(f.months[1].growth, 10);
   assert.equal(f.months[3].growth, 30);
   assert.equal(f.months[4].growth, 20 + 10 + 10 + 10);
+});
+
+test('current subscribers with no discount reported get the introductory offer', () => {
+  const subs = [1, 2, 3].map((i) => ({ id: String(i), status: 'active', monthlyPrice: 35 }));
+  const f = buildForecast({ subscriptions: subs, start: '2026-12', months: 5, assumptions: { pauseSummer: false, startMonth: '2026-12' } });
+  assert.deepEqual(f.months.map((r) => r.revenue), [52.5, 52.5, 52.5, 105, 105]);
+  // A subscriber who started in October has one offer month left in December.
+  const g = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 20, startedAt: '2026-10-14' }], start: '2026-12', months: 2, assumptions: { pauseSummer: false } });
+  assert.deepEqual(g.months.map((r) => r.revenue), [10, 20]);
+  // Turned off: full price.
+  const h = buildForecast({ subscriptions: subs, start: '2026-12', months: 1, assumptions: { introExisting: false } });
+  assert.equal(h.months[0].revenue, 105);
 });

@@ -25,6 +25,7 @@ export const DEFAULT_ASSUMPTIONS = {
   growthByYear: [2, 6, 12, 20, 30], // 'ramp': new subscribers a month in years 1-5
   introMonths: 3,        // new subscribers start on an introductory offer for this many months…
   introPercent: 50,      // …at this % off, then pay full price
+  introExisting: true,   // …and so do current subscribers with no discount reported
   startMonth: null,      // first month of Year 1 (YYYY-MM); fixed once set
   newSubPrice: null,     // £/month each; null = average full price of current subscribers
   pauseSummer: true,     // no revenue in July and August
@@ -135,7 +136,17 @@ export function expenseInMonth(e, m) {
  */
 export function buildForecast({ subscriptions = [], expenses = [], assumptions = {}, start, months = 12, aiMonthly = null }) {
   const a = { ...DEFAULT_ASSUMPTIONS, ...Object.fromEntries(Object.entries(assumptions || {}).filter(([, v]) => v != null && v !== '')) };
-  const subs = subscriptions.filter((s) => s && (s.status === 'active' || s.status === 'trialing'));
+  // Current subscribers that Tutorise reports without a discount are put on
+  // the introductory offer too (when 'introExisting' is on), counted from when
+  // they started (startedAt; a trial from when it ends; otherwise Year 1's
+  // first month), so a new business's first customers are at half price.
+  const iM = Math.max(0, Math.round(Number(a.introMonths) || 0)), iP = Math.min(100, Math.max(0, Number(a.introPercent) || 0));
+  const subs = subscriptions.filter((s) => s && (s.status === 'active' || s.status === 'trialing')).map((s) => {
+    if (s.discount || !a.introExisting || !iM || !iP) return s;
+    const from = s.startedAt ? monthOf(s.startedAt) : s.status === 'trialing' && s.trialEndsAt ? monthOf(s.trialEndsAt) : a.startMonth || start;
+    const ends = addMonths(from, iM);
+    return monthsBetween(start, ends) > 0 ? { ...s, discount: { percentOff: iP, endsAt: `${ends}-01`, intro: true } } : s;
+  });
   const conv = Math.min(100, Math.max(0, Number(a.trialConversion) || 0)) / 100;
   const churn = Math.min(100, Math.max(0, Number(a.churn) || 0)) / 100;
   const paying = subs.filter((s) => s.status === 'active');

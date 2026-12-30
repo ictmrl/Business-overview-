@@ -32,6 +32,7 @@ export function normalizeForecast(raw) {
       discount: d && (num(d.percentOff) || pounds(d, 'amountOff')) ? { percentOff: num(d.percentOff), amountOff: pounds(d, 'amountOff'), endsAt: isDay(d.endsAt) ? d.endsAt.slice(0, 10) : null } : null,
       trialEndsAt: isDay(s.trialEndsAt) ? s.trialEndsAt.slice(0, 10) : null,
       cancelAt: isDay(s.cancelAt) ? s.cancelAt.slice(0, 10) : null,
+      startedAt: isDay(s.startedAt) ? s.startedAt.slice(0, 10) : null,
       children: Array.isArray(s.children) ? s.children.map((c) => ({ yearGroup: num(c.yearGroup), monthlyPrice: pounds(c, 'monthlyPrice') })) : [],
     };
   }).filter((s) => s.status === 'active' || s.status === 'trialing');
@@ -89,7 +90,7 @@ function cleanAssumptions(b) {
   if ('startMonth' in b && (b.startMonth === null || isMonth(b.startMonth))) out.startMonth = b.startMonth;
   if ('growthMode' in b) out.growthMode = b.growthMode === 'ramp' ? 'ramp' : 'flat';
   if ('growthByYear' in b && Array.isArray(b.growthByYear)) out.growthByYear = b.growthByYear.slice(0, 5).map((v) => Math.max(0, Math.min(100000, num(v) ?? 0)));
-  for (const k of ['pauseSummer', 'year11Leave', 'includeAi']) if (k in b) out[k] = !!b[k];
+  for (const k of ['pauseSummer', 'year11Leave', 'includeAi', 'introExisting']) if (k in b) out[k] = !!b[k];
   return out;
 }
 
