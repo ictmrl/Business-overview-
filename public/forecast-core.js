@@ -32,6 +32,9 @@ export const DEFAULT_ASSUMPTIONS = {
   pauseSummer: true,     // no revenue in July and August
   year11Leave: true,     // Year 11 leave after June
   includeAi: true,       // add the AI usage estimate as a monthly cost
+  // Business-plan model (buildPlan): the dashboard's own prediction.
+  startSubs: null,       // subscribers at the start of Year 1
+  juneLeave: 0,          // % of subscribers who finish after each June (Year 11s)
 };
 
 export const FREQUENCIES = {
@@ -236,4 +239,53 @@ export function buildForecast({ subscriptions = [], expenses = [], assumptions =
     subscriptions: subs,
     counts: { paying: paying.length, trialing: subs.length - paying.length, discounted: subs.filter((s) => s.discount).length },
   };
+}
+
+
+/**
+ * The business plan: the dashboard's own prediction, from the assumptions
+ * alone (no subscription data). Starts at Year 1's first month with
+ * `startSubs` subscribers, adds new subscribers from the next month, and
+ * applies the introductory offer, monthly cancellations, June leavers and
+ * the summer pause.
+ *   subscribers pay `newSubPrice` a month (full price);
+ *   each group joining in a month gets `introPercent`% off for `introMonths`
+ *   months (the starting group too, when introExisting is on).
+ * Returns { months: [{ month, full, intro, revenue, subs, joined, left, costs, costItems, net, paused }], price }
+ */
+export function buildPlan({ assumptions = {}, start, months = 60, expenses = [], aiMonthly = null }) {
+  const a = { ...DEFAULT_ASSUMPTIONS, ...Object.fromEntries(Object.entries(assumptions || {}).filter(([, v]) => v != null && v !== '')) };
+  const price = Math.max(0, num(a.newSubPrice) ?? 0);
+  const churn = Math.min(100, Math.max(0, Number(a.churn) || 0)) / 100;
+  const june = Math.min(100, Math.max(0, Number(a.juneLeave) || 0)) / 100;
+  const iM = Math.max(0, Math.round(Number(a.introMonths) || 0));
+  const iP = Math.min(100, Math.max(0, Number(a.introPercent) || 0)) / 100;
+  const ai = a.includeAi && num(aiMonthly) ? num(aiMonthly) : 0;
+  const groups = [];
+  const startN = Math.max(0, Number(a.startSubs) || 0);
+  if (startN) groups.push({ k: 0, n: startN, intro: !!a.introExisting });
+  const out = [];
+  for (let k = 0; k < months; k++) {
+    const m = addMonths(start, k);
+    const paused = a.pauseSummer && (calMonth(m) === 7 || calMonth(m) === 8);
+    const before = groups.reduce((x, g) => x + g.n, 0);
+    if (k > 0) for (const g of groups) g.n *= 1 - churn;
+    if (k > 0 && calMonth(m) === 7) for (const g of groups) g.n *= 1 - june;
+    const left = before - groups.reduce((x, g) => x + g.n, 0);
+    const joined = paused ? 0 : newSubsInMonth(k, a);
+    if (joined) groups.push({ k, n: joined, intro: true });
+    const row = { month: m, full: 0, intro: 0, revenue: 0, subs: groups.reduce((x, g) => x + g.n, 0), joined, left, paused, costs: 0, costItems: [], net: 0 };
+    if (!paused) for (const g of groups) {
+      const onOffer = g.intro && k - g.k < iM;
+      const v = g.n * price * (onOffer ? 1 - iP : 1);
+      if (onOffer) row.intro += v; else row.full += v;
+    }
+    row.revenue = row.full + row.intro;
+    for (const e of expenses) { const c = expenseInMonth(e, m); if (c) row.costItems.push({ name: e.name, amount: c }); }
+    if (ai) row.costItems.push({ name: 'AI usage (estimated)', amount: ai });
+    row.costs = row.costItems.reduce((x, c) => x + c.amount, 0);
+    row.net = row.revenue - row.costs;
+    out.push(row);
+  }
+  return { months: out, price, assumptions: a };
 }

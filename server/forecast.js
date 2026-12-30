@@ -88,6 +88,8 @@ function cleanAssumptions(b) {
   if ('introMonths' in b) out.introMonths = Math.max(0, Math.min(24, Math.round(num(b.introMonths) ?? 0)));
   if ('introPercent' in b) out.introPercent = pct(b.introPercent);
   if ('startMonth' in b && (b.startMonth === null || isMonth(b.startMonth))) out.startMonth = b.startMonth;
+  if ('startSubs' in b) out.startSubs = b.startSubs === null ? null : Math.max(0, Math.min(1000000, num(b.startSubs) ?? 0));
+  if ('juneLeave' in b) out.juneLeave = pct(b.juneLeave);
   if ('year1End' in b && (b.year1End === null || isMonth(b.year1End))) out.year1End = b.year1End;
   if ('growthMode' in b) out.growthMode = b.growthMode === 'ramp' ? 'ramp' : 'flat';
   if ('growthByYear' in b && Array.isArray(b.growthByYear)) out.growthByYear = b.growthByYear.slice(0, 5).map((v) => Math.max(0, Math.min(100000, num(v) ?? 0)));

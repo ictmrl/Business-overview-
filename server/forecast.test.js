@@ -128,3 +128,15 @@ test('current subscribers with no discount reported get the introductory offer',
   const h = buildForecast({ subscriptions: subs, start: '2026-12', months: 1, assumptions: { introExisting: false } });
   assert.equal(h.months[0].revenue, 105);
 });
+
+test('business plan: 3 subscribers at £35, half price for 3 months, then full', async () => {
+  const { buildPlan } = await import('../public/forecast-core.js');
+  const p = buildPlan({ start: '2026-12', months: 9, assumptions: { startSubs: 3, newSubPrice: 35, introExisting: true } });
+  assert.deepEqual(p.months.slice(0, 5).map((r) => r.revenue), [52.5, 52.5, 52.5, 105, 105]);
+  assert.equal(p.months.find((r) => r.month === '2027-07').revenue, 0);  // summer pause
+  // New subscribers join from the next month on the offer; June leavers go after June.
+  const q = buildPlan({ start: '2026-12', months: 9, assumptions: { startSubs: 10, newSubPrice: 10, newPerMonth: 1, introMonths: 0, juneLeave: 50, pauseSummer: false } });
+  assert.equal(q.months[0].revenue, 100);
+  assert.equal(q.months[1].revenue, 110);
+  assert.equal(q.months.find((r) => r.month === '2027-07').revenue, (10 + 6) / 2 * 10 + 10);
+});
