@@ -23,6 +23,9 @@ export const DEFAULT_ASSUMPTIONS = {
   newPerMonth: 0,        // new paying subscribers per month ('flat' growth)
   growthMode: 'flat',    // 'flat': the same number every month; 'ramp': per-year rates, rising smoothly
   growthByYear: [2, 6, 12, 20, 30], // 'ramp': new subscribers a month in years 1-5
+  introMonths: 3,        // new subscribers start on an introductory offer for this many months…
+  introPercent: 50,      // …at this % off, then pay full price
+  startMonth: null,      // first month of Year 1 (YYYY-MM); fixed once set
   newSubPrice: null,     // £/month each; null = average full price of current subscribers
   pauseSummer: true,     // no revenue in July and August
   year11Leave: true,     // Year 11 leave after June
@@ -141,11 +144,14 @@ export function buildForecast({ subscriptions = [], expenses = [], assumptions =
   const ai = a.includeAi && num(aiMonthly) ? num(aiMonthly) : 0;
 
   const out = [];
-  let newSubs = 0, cumulative = 0;
+  let cumulative = 0;
+  const cohorts = [];
+  const introMonths = Math.max(0, Math.round(Number(a.introMonths) || 0));
+  const introPct = Math.min(100, Math.max(0, Number(a.introPercent) || 0)) / 100;
   for (let k = 0; k < months; k++) {
     const m = addMonths(start, k);
     const keep = (1 - churn) ** k;
-    const row = { month: m, full: 0, discounted: 0, trials: 0, growth: 0, joined: 0, newSubs: 0, revenue: 0, costs: 0, costItems: [], net: 0, cumulative: 0, paused: a.pauseSummer && (calMonth(m) === 7 || calMonth(m) === 8) };
+    const row = { month: m, full: 0, discounted: 0, trials: 0, growth: 0, growthIntro: 0, joined: 0, newSubs: 0, revenue: 0, costs: 0, costItems: [], net: 0, cumulative: 0, paused: a.pauseSummer && (calMonth(m) === 7 || calMonth(m) === 8) };
     for (const s of subs) {
       const r = subscriptionMonth(s, m, start, a);
       if (s.status === 'trialing') row.trials += r.amount * conv * keep;
@@ -153,11 +159,20 @@ export function buildForecast({ subscriptions = [], expenses = [], assumptions =
     }
     // New subscribers: none join in the summer pause; each pays the average
     // price from the month they join, and monthly churn applies from then.
-    newSubs *= 1 - churn;
+    // Tracked by the month they joined, so the introductory offer runs out for
+    // each group on time (offer months are calendar months, like a coupon).
+    for (const c of cohorts) c.n *= 1 - churn;
     row.joined = row.paused ? 0 : newSubsInMonth(k, a);
-    newSubs += row.joined;
-    row.newSubs = newSubs;
-    if (!row.paused) row.growth = newSubs * newPrice;
+    if (row.joined) cohorts.push({ k, n: row.joined });
+    row.newSubs = cohorts.reduce((x, c) => x + c.n, 0);
+    if (!row.paused) {
+      for (const c of cohorts) {
+        const intro = k - c.k < introMonths;
+        const v = c.n * newPrice * (intro ? 1 - introPct : 1);
+        row.growth += v;
+        if (intro) row.growthIntro += v;
+      }
+    }
     row.revenue = row.full + row.discounted + row.trials + row.growth;
     for (const e of expenses) {
       const c = expenseInMonth(e, m);

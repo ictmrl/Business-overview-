@@ -84,6 +84,9 @@ function cleanAssumptions(b) {
   if ('churn' in b) out.churn = pct(b.churn);
   if ('newPerMonth' in b) out.newPerMonth = Math.max(0, Math.min(10000, num(b.newPerMonth) ?? 0));
   if ('newSubPrice' in b) out.newSubPrice = b.newSubPrice === '' || b.newSubPrice == null ? null : Math.max(0, num(b.newSubPrice) ?? 0);
+  if ('introMonths' in b) out.introMonths = Math.max(0, Math.min(24, Math.round(num(b.introMonths) ?? 0)));
+  if ('introPercent' in b) out.introPercent = pct(b.introPercent);
+  if ('startMonth' in b && (b.startMonth === null || isMonth(b.startMonth))) out.startMonth = b.startMonth;
   if ('growthMode' in b) out.growthMode = b.growthMode === 'ramp' ? 'ramp' : 'flat';
   if ('growthByYear' in b && Array.isArray(b.growthByYear)) out.growthByYear = b.growthByYear.slice(0, 5).map((v) => Math.max(0, Math.min(100000, num(v) ?? 0)));
   for (const k of ['pauseSummer', 'year11Leave', 'includeAi']) if (k in b) out[k] = !!b[k];
@@ -111,6 +114,7 @@ export function forecastRouter(getSnapshot) {
       source: latest.source,
       receivedAt: latest.receivedAt,
       expenses: f.expenses,
+      plan: f.plan || null,
       assumptions: { ...DEFAULT_ASSUMPTIONS, ...f.assumptions },
       aiMonthly: snap.costs?.projectedGbp ?? snap.costs?.projected ?? null,
       revenueThisMonth: snap.revenue?.month ?? null,
@@ -126,6 +130,23 @@ export function forecastRouter(getSnapshot) {
     f.assumptions = { ...f.assumptions, ...cleanAssumptions(req.body || {}) };
     save();
     res.json({ ok: true, assumptions: { ...DEFAULT_ASSUMPTIONS, ...f.assumptions } });
+  });
+
+  // The plan: a saved copy of the forecast, month by month, that actual
+  // revenue is compared with. Replaced only when the owner saves it again.
+  r.put('/plan', (req, res) => {
+    const b = req.body || {};
+    if (!isMonth(b.start)) return res.status(400).json({ error: 'Plan needs a start month' });
+    const months = {};
+    for (const [m, v] of Object.entries(b.months || {}).slice(0, 120)) {
+      if (!isMonth(m)) continue;
+      months[m] = { revenue: Math.round((num(v?.revenue) ?? 0) * 100) / 100, costs: Math.round((num(v?.costs) ?? 0) * 100) / 100 };
+    }
+    if (!Object.keys(months).length) return res.status(400).json({ error: 'Plan has no months' });
+    const f = store();
+    f.plan = { start: b.start, savedAt: new Date().toISOString(), auto: !!b.auto, months };
+    save();
+    res.json({ ok: true, plan: f.plan });
   });
 
   r.post('/expenses', (req, res) => {

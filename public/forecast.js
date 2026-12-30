@@ -10,7 +10,7 @@ const SERIES = [
   { k: 'growth', label: 'New subscribers', color: 'var(--series-4)' },
 ];
 
-const ACTUAL = { k: 'actual', label: 'Collected (actual)', color: 'var(--series-5)' };
+const ACTUAL = { k: 'collected', label: 'Collected (actual)', color: 'var(--series-5)' };
 
 const thisMonth = () => {
   const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/London' }));
@@ -29,17 +29,18 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       <div class="card mini-hero" style="--c:var(--series-1)"><div class="k" id="fc-rev-k">Revenue · next 12 months</div><div class="v" id="fc-rev">—</div><div class="s" id="fc-rev-s"></div></div>
       <div class="card mini-hero" style="--c:var(--series-2)"><div class="k" id="fc-cost-k">Costs · next 12 months</div><div class="v" id="fc-cost">—</div><div class="s" id="fc-cost-s"></div></div>
       <div class="card mini-hero" style="--c:var(--series-3)"><div class="k" id="fc-net-k">Profit · next 12 months</div><div class="v" id="fc-net">—</div><div class="s" id="fc-net-s"></div></div>
-      <div class="card mini-hero" style="--c:var(--series-7)"><div class="k">Revenue this month</div><div class="v" id="fc-now">—</div><div class="s" id="fc-now-s"></div></div>
+      <div class="card mini-hero" style="--c:var(--series-7)"><div class="k" id="fc-now-k">Revenue this month</div><div class="v" id="fc-now">—</div><div class="s" id="fc-now-s"></div></div>
     </div>
     <div class="card">
       <div class="card-head"><h3>Revenue and costs</h3><span class="sub" id="fc-sub"></span>
-        <div class="right"><div class="seg" id="fc-mode"><button data-m="rolling">Next 12 months</button><button data-m="calendar">Calendar year</button></div></div></div>
+        <div class="right"><div class="seg" id="fc-mode"><button data-m="rolling">Year 1</button><button data-m="calendar">Calendar year</button></div></div></div>
       <div class="fc-legend" id="fc-legend"></div>
+      <div class="fc-plan"><span class="muted" id="fc-plan-s"></span><button class="btn sm" id="fc-plan-btn">Save forecast as plan</button></div>
       <div class="chart-box" id="fc-chart" style="height:300px"></div>
     </div>
-    <div class="grid fc-two">
+    <div class="grid fc-two fc-wide">
       <div class="card">
-        <div class="card-head"><h3>Month by month</h3><span class="sub">then yearly totals</span></div>
+        <div class="card-head"><h3>Month by month</h3><span class="sub">predicted against actual, then yearly totals</span></div>
         <div class="fc-table-wrap"><table class="fc-table" id="fc-table"></table></div>
       </div>
       <div class="card">
@@ -66,7 +67,9 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
             </div>
             <span class="hint" id="fa-growth-sum"></span>
           </div>
+          <div class="field"><label for="fa-intro">New subscribers’ introductory offer</label><div class="fc-input"><input type="number" id="fa-intro-pct" data-k="introPercent" min="0" max="100" step="5"><span>% off for</span><input type="number" id="fa-intro" data-k="introMonths" min="0" max="24" step="1"><span>months, then full price</span></div></div>
           <div class="field"><label for="fa-price">Each new subscriber pays</label><div class="fc-input"><span>£</span><input type="number" id="fa-price" data-k="newSubPrice" min="0" step="0.01"><span>a month</span></div><span class="hint" id="fa-price-hint"></span></div>
+          <div class="field"><label for="fa-start">Year 1 starts</label><div class="fc-input"><input type="month" id="fa-start" data-k="startMonth"></div><span class="hint">Fixed, so Year 1 stays put as the months pass.</span></div>
           <label class="check"><input type="checkbox" data-k="pauseSummer"> No revenue in July and August</label>
           <label class="check"><input type="checkbox" data-k="year11Leave"> Year 11 students finish after June</label>
           <label class="check"><input type="checkbox" data-k="includeAi"> Include AI usage costs <span class="muted" id="fa-ai"></span></label>
@@ -98,8 +101,13 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   async function load() {
     try { data = await api('/api/forecast'); }
     catch (e) { $('#fc-note', el).hidden = false; $('#fc-note', el).textContent = 'Could not load the forecast: ' + e.message; return; }
+    if (!data.assumptions.startMonth) {
+      data.assumptions.startMonth = data.plan?.start || thisMonth();
+      api('/api/forecast/assumptions', { method: 'PUT', body: { startMonth: data.assumptions.startMonth } }).catch(() => {});
+    }
     fillAssumptions();
     draw();
+    if (!data.plan && data.source === 'tutorise' && data.subscriptions.length) savePlan(true).catch(() => {});
   }
 
   function fillAssumptions() {
@@ -116,38 +124,77 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     $('#fa-ai', el).textContent = data.aiMonthly != null ? `(about ${money(data.aiMonthly)} a month at the current rate)` : '(no AI cost estimate yet)';
   }
 
-  // Two views of the same 6-year model:
-  //  rolling  - the next 12 months by month, then years 2 to 5 as summaries
-  //  calendar - this calendar year by month (actuals for months already gone),
-  //             then the next four calendar years as summaries
-  function buildView() {
-    const start = thisMonth();
-    fc = buildForecast({ subscriptions: data.subscriptions, expenses: data.expenses, assumptions: data.assumptions, start, months: 72, aiMonthly: data.aiMonthly });
-    const sumRows = (rows) => rows.reduce((t, r) => ({ revenue: t.revenue + r.revenue, costs: t.costs + r.costs, net: t.net + r.net, joined: t.joined + (r.joined || 0) }), { revenue: 0, costs: 0, net: 0, joined: 0 });
-    const span = (rows) => `${monthLabel(rows[0].month, { month: 'short', year: 'numeric' })} – ${monthLabel(rows.at(-1).month, { month: 'short', year: 'numeric' })}`;
-    let rows, years;
-    if (mode === 'calendar') {
-      const yr = Number(start.slice(0, 4));
-      const past = [];
-      for (let m = `${yr}-01`; monthsBetween(m, start) > 0; m = addMonths(m, 1)) {
-        const items = data.expenses.map((e) => ({ name: e.name, amount: expenseInMonth(e, m) })).filter((c) => c.amount);
-        const ai = fc.assumptions.includeAi ? data.aiByMonth?.[m] || 0 : 0;
-        if (ai) items.push({ name: 'AI usage', amount: ai });
-        const revenue = data.revenueByMonth?.[m] || 0, costs = items.reduce((x, c) => x + c.amount, 0);
-        past.push({ month: m, actual: revenue, full: 0, discounted: 0, trials: 0, growth: 0, revenue, costs, costItems: items, net: revenue - costs, isActual: true });
-      }
-      rows = [...past, ...fc.months.filter((r) => r.month.startsWith(String(yr)))];
-      years = [1, 2, 3, 4].map((k) => { const rs = fc.months.filter((r) => r.month.startsWith(String(yr + k))); return { label: String(yr + k), sub: 'Jan – Dec', ...sumRows(rs) }; });
-      return { rows, years, first: { label: String(yr), sub: past.length ? `actual to ${monthLabel(addMonths(start, -1), { month: 'short' })}, then forecast` : 'Jan – Dec', ...sumRows(rows) }, title: String(yr) };
+  // Year 1 starts at a fixed month (set once, changeable in Assumptions), so the
+  // view doesn't move on as the months pass. Each month row has:
+  //   plan   - the saved plan's figure (what was predicted)
+  //   value  - actual revenue for months gone; the latest forecast from now on
+  //   actual - money collected (whole month if gone, so far if current)
+  const startMonth = () => data.assumptions.startMonth || data.plan?.start || thisMonth();
+
+  function monthRow(m, now) {
+    const kind = monthsBetween(m, now) > 0 ? 'past' : m === now ? 'current' : 'future';
+    const plan = data.plan?.months?.[m]?.revenue ?? null;
+    if (kind === 'past') {
+      const items = data.expenses.map((e) => ({ name: e.name, amount: expenseInMonth(e, m) })).filter((c) => c.amount);
+      const ai = fc.assumptions.includeAi ? data.aiByMonth?.[m] || 0 : 0;
+      if (ai) items.push({ name: 'AI usage', amount: ai });
+      const actual = data.revenueByMonth?.[m] || 0, costs = items.reduce((x, c) => x + c.amount, 0);
+      return { month: m, kind, plan, actual, value: actual, collected: actual, full: 0, discounted: 0, trials: 0, growth: 0, costs, costItems: items, net: actual - costs, joined: 0 };
     }
-    rows = fc.months.slice(0, 12);
-    years = [2, 3, 4, 5].map((k) => { const rs = fc.months.slice(12 * (k - 1), 12 * k); return { label: `Year ${k}`, sub: span(rs), ...sumRows(rs) }; });
-    return { rows, years, first: { label: 'Year 1', sub: span(rows), ...sumRows(rows) }, title: 'next 12 months' };
+    const r = fc.months.find((x) => x.month === m);
+    const collected = kind === 'current' ? data.revenueByMonth?.[m] ?? data.revenueThisMonth ?? 0 : null;
+    return { ...r, kind, plan, value: r.revenue, actual: collected, collected: 0 };
+  }
+
+  const sumRows = (rows) => {
+    const t = rows.reduce((t, r) => ({ value: t.value + r.value, costs: t.costs + r.costs, net: t.net + r.net, joined: t.joined + (r.joined || 0),
+      plan: r.plan == null ? t.plan : (t.plan ?? 0) + r.plan, past: t.past || r.kind !== 'future' }), { value: 0, costs: 0, net: 0, joined: 0, plan: null, past: false });
+    return t;
+  };
+
+  function buildView() {
+    const now = thisMonth(), first = startMonth();
+    const yr = Number(now.slice(0, 4));
+    const lastNeeded = mode === 'calendar' ? `${yr + 4}-12` : addMonths(first, 59);
+    fc = buildForecast({ subscriptions: data.subscriptions, expenses: data.expenses, assumptions: data.assumptions, start: now, months: Math.max(12, monthsBetween(now, lastNeeded) + 1), aiMonthly: data.aiMonthly });
+    const span = (rows) => `${monthLabel(rows[0].month, { month: 'short', year: 'numeric' })} – ${monthLabel(rows.at(-1).month, { month: 'short', year: 'numeric' })}`;
+    const range = (from, n) => Array.from({ length: n }, (_, i) => monthRow(addMonths(from, i), now));
+    if (mode === 'calendar') {
+      const rows = range(`${yr}-01`, 12);
+      const years = [1, 2, 3, 4].map((k) => ({ label: String(yr + k), sub: 'Jan – Dec', ...sumRows(range(`${yr + k}-01`, 12)) }));
+      return { rows, years, first: { label: String(yr), sub: 'Jan – Dec', ...sumRows(rows) }, title: String(yr) };
+    }
+    const rows = range(first, 12);
+    const years = [2, 3, 4, 5].map((k) => { const rs = range(addMonths(first, 12 * (k - 1)), 12); return { label: `Year ${k}`, sub: span(rs), ...sumRows(rs) }; });
+    return { rows, years, first: { label: 'Year 1', sub: span(rows), ...sumRows(rows) }, title: 'Year 1' };
+  }
+
+  // Ahead / behind / on track: within 5% of plan counts as on track.
+  const verdict = (diff, base) => {
+    if (base == null) return null;
+    const pct = base ? diff / base : diff ? Math.sign(diff) : 0;
+    return Math.abs(pct) <= 0.05 ? { cls: 'neutral', word: 'On track' } : diff > 0 ? { cls: 'good', word: 'Ahead' } : { cls: 'critical', word: 'Behind' };
+  };
+
+  // Plan against actual so far: finished months in full, the current month
+  // against the share of its plan for the days gone.
+  function toDate() {
+    const now = thisMonth();
+    let plan = 0, actual = 0, any = false;
+    for (const r of view.rows) {
+      if (r.plan == null) continue;
+      if (r.kind === 'past') { plan += r.plan; actual += r.actual; any = true; }
+      else if (r.kind === 'current') {
+        const d = new Date(), days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+        plan += r.plan * (d.getDate() / days); actual += r.actual || 0; any = true;
+      }
+    }
+    return any ? { plan, actual, diff: actual - plan, month: now } : null;
   }
 
   function draw() {
     view = buildView();
-    const t = view.first, now = fc.months[0];
+    const t = view.first;
 
     const note = $('#fc-note', el);
     note.hidden = data.source === 'tutorise';
@@ -159,19 +206,39 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     $('#fc-rev-k', el).textContent = `Revenue · ${view.title}`;
     $('#fc-cost-k', el).textContent = `Costs · ${view.title}`;
     $('#fc-net-k', el).textContent = `Profit · ${view.title}`;
-    $('#fc-rev', el).textContent = money(t.revenue);
-    $('#fc-rev-s', el).textContent = `${fc.counts.paying} paying · ${fc.counts.trialing} on trial · ${fc.counts.discounted} discounted`;
+    $('#fc-rev', el).textContent = money(t.value);
+    $('#fc-rev-s', el).textContent = t.plan != null ? `Plan ${money(t.plan)} · ${t.value - t.plan >= 0 ? '+' : '−'}${money(Math.abs(t.value - t.plan))}` : `${fc.counts.paying} paying · ${fc.counts.trialing} on trial · ${fc.counts.discounted} discounted`;
     $('#fc-cost', el).textContent = money(t.costs);
     $('#fc-cost-s', el).textContent = `${data.expenses.length} cost item${data.expenses.length === 1 ? '' : 's'}${fc.assumptions.includeAi && data.aiMonthly ? ' + AI usage' : ''}`;
     const net = $('#fc-net', el);
     net.textContent = money(t.net);
     net.classList.toggle('neg', t.net < 0);
     const five = [t, ...view.years].reduce((x, y) => x + y.net, 0);
-    $('#fc-net-s', el).textContent = `${t.revenue ? `${Math.round((t.net / t.revenue) * 100)}% of revenue · ` : ''}5 years: ${money(five)}`;
-    $('#fc-now', el).textContent = money(now.revenue);
-    $('#fc-now-s', el).textContent = data.revenueThisMonth != null ? `${money(data.revenueThisMonth)} collected so far` : 'forecast for the month';
+    $('#fc-net-s', el).textContent = `${t.value ? `${Math.round((t.net / t.value) * 100)}% of revenue · ` : ''}5 years: ${money(five)}`;
+
+    // Fourth box: against plan so far (or this month's revenue before a plan exists).
+    const td = toDate(), v = td && verdict(td.diff, td.plan);
+    const box = $('#fc-now', el);
+    box.classList.remove('pos', 'neg');
+    if (td) {
+      $('#fc-now-k', el).textContent = 'Against plan so far';
+      box.textContent = v.word === 'On track' ? 'On track' : `${td.diff > 0 ? '+' : '−'}${money(Math.abs(td.diff))}`;
+      box.classList.add(v.cls === 'good' ? 'pos' : v.cls === 'critical' ? 'neg' : 'x');
+      $('#fc-now-s', el).textContent = `${money(td.actual)} collected vs ${money(td.plan)} planned to date${v.word !== 'On track' ? ` · ${v.word.toLowerCase()}` : ''}`;
+    } else {
+      $('#fc-now-k', el).textContent = 'Revenue this month';
+      box.textContent = money(fc.months[0].revenue);
+      $('#fc-now-s', el).textContent = data.revenueThisMonth != null ? `${money(data.revenueThisMonth)} collected so far` : 'forecast for the month';
+    }
+
+    const p = data.plan;
+    $('#fc-plan-s', el).innerHTML = p
+      ? `Plan saved ${esc(new Date(p.savedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}${p.auto ? ' automatically' : ''} · Year 1 from ${esc(monthLabel(p.start, { month: 'short', year: 'numeric' }))}`
+      : 'No plan saved yet: save the forecast as your plan to compare actual revenue with it.';
+    $('#fc-plan-btn', el).textContent = p ? 'Save forecast as new plan' : 'Save forecast as plan';
+
     $('#fc-sub', el).textContent = mode === 'calendar' ? `January to December ${view.title}` : `${monthLabel(view.rows[0].month, { month: 'long', year: 'numeric' })} to ${monthLabel(view.rows.at(-1).month, { month: 'long', year: 'numeric' })}`;
-    const joins = [0, 1, 2, 3, 4].map((y) => Math.round(fc.months.slice(12 * y, 12 * y + 12).reduce((t, r) => t + r.joined, 0)));
+    const joins = [0, 1, 2, 3, 4].map((y) => Math.round(fc.months.slice(12 * y, 12 * y + 12).reduce((x, r) => x + r.joined, 0)));
     $('#fa-growth-sum', el).textContent = joins.some(Boolean) ? `About ${joins.map((n, y) => `${n.toLocaleString('en-GB')} in year ${y + 1}`).join(', ')} (from now, none join in July and August).` : '';
     $('#fa-price-hint', el).textContent = data.assumptions.newSubPrice == null ? `Blank = average full price now (${money(fc.newSubPrice, 2)})` : '';
 
@@ -181,18 +248,37 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     drawCosts();
   }
 
+  // Save the forecast as the plan: months gone keep their actual revenue,
+  // the rest take the current forecast. Covers five years from Year 1.
+  async function savePlan(auto = false) {
+    const first = startMonth(), now = thisMonth();
+    const months = {};
+    for (let i = 0; i < 60; i++) {
+      const m = addMonths(first, i);
+      const r = monthRow(m, now);
+      months[m] = { revenue: r.kind === 'past' ? r.actual : r.value, costs: r.costs };
+    }
+    const res = await api('/api/forecast/plan', { method: 'PUT', body: { start: first, months, auto } });
+    data.plan = res.plan;
+    draw();
+    if (!auto) toast('Forecast saved as your plan');
+  }
+
   function drawChart() {
     const box = $('#fc-chart', el);
     const w = Math.max(280, box.clientWidth || 600), h = 300;
     const pad = { t: 12, r: 12, b: 28, l: 52 };
     const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
     const rows = view.rows;
-    const series = rows.some((r) => r.isActual) ? [ACTUAL, ...SERIES] : SERIES;
-    $('#fc-legend', el).innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('') + '<span><i class="line" style="background:var(--series-2)"></i>Costs</span>';
-    const top = Math.max(1, ...rows.map((r) => Math.max(r.revenue, r.costs)));
+    const series = rows.some((r) => r.kind === 'past') ? [ACTUAL, ...SERIES] : SERIES;
+    const hasPlan = rows.some((r) => r.plan != null);
+    $('#fc-legend', el).innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')
+      + (hasPlan ? '<span><i class="line dashed"></i>Plan</span>' : '') + '<span><i class="line" style="background:var(--series-2)"></i>Costs</span>';
+    const top = Math.max(1, ...rows.map((r) => Math.max(r.value, r.costs, r.plan || 0)));
     const step = niceStep(top / 4), max = Math.ceil((top * 1.05) / step) * step;
     const y = (v) => pad.t + ih - (v / max) * ih;
     const slot = iw / rows.length, bw = Math.min(46, slot * 0.62);
+    const cx = (i) => pad.l + i * slot + slot / 2;
     const bars = rows.map((r, i) => {
       let acc = 0;
       const x = pad.l + i * slot + (slot - bw) / 2;
@@ -201,26 +287,28 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
         const y0 = y(acc), y1 = y(acc + v); acc += v;
         return `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0.5, y0 - y1)}" fill="${s.color}" class="fc-seg"/>`;
       }).join('');
-      const paused = r.paused ? `<text class="axis" x="${x + bw / 2}" y="${y(0) - 6}" text-anchor="middle">paused</text>` : '';
+      const paused = r.paused && r.kind !== 'past' ? `<text class="axis" x="${x + bw / 2}" y="${y(0) - 6}" text-anchor="middle">paused</text>` : '';
       return `<g class="fc-bar" style="--i:${i}">${segs}${paused}</g><rect class="hit" data-i="${i}" x="${pad.l + i * slot}" y="${pad.t}" width="${slot}" height="${ih}" fill="transparent"/>`;
     }).join('');
-    const pts = rows.map((r, i) => `${pad.l + i * slot + slot / 2},${y(r.costs)}`).join(' ');
+    const line = (key, attrs) => { const pts = rows.map((r, i) => (r[key] == null ? null : `${cx(i)},${y(r[key])}`)).filter(Boolean); return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" ${attrs}/>` : ''; };
     const ticks = []; for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
-    // In the calendar view, a divider between actual and forecast months.
-    const split = rows.findIndex((r) => !r.isActual);
+    const split = rows.findIndex((r) => r.kind !== 'past');
     const divider = split > 0 ? `<line x1="${pad.l + split * slot}" x2="${pad.l + split * slot}" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--border-strong)" stroke-dasharray="4 4"/><text class="axis" x="${pad.l + split * slot + 6}" y="${pad.t + 12}">forecast →</text>` : '';
-    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart animate" role="img" aria-label="Forecast revenue and costs by month">
+    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="chart animate" role="img" aria-label="Revenue against plan, and costs, by month">
       ${ticks.map((v) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end">£${esc(compact(v))}</text>`).join('')}
       ${divider}${bars}
-      ${rows.some((r) => r.costs) ? `<polyline points="${pts}" fill="none" stroke="var(--series-2)" stroke-width="2.5" stroke-linejoin="round"/>${rows.map((r, i) => `<circle cx="${pad.l + i * slot + slot / 2}" cy="${y(r.costs)}" r="3.5" fill="var(--series-2)"/>`).join('')}` : ''}
-      ${rows.map((r, i) => `<text class="axis" x="${pad.l + i * slot + slot / 2}" y="${h - 8}" text-anchor="middle">${esc(slot < 36 ? monthLabel(r.month, { month: 'narrow' }) : monthLabel(r.month, { month: 'short' }))}</text>`).join('')}
+      ${hasPlan ? line('plan', 'stroke="var(--text-2)" stroke-width="2" stroke-dasharray="5 4"') + rows.map((r, i) => (r.plan == null ? '' : `<circle cx="${cx(i)}" cy="${y(r.plan)}" r="3" fill="var(--surface)" stroke="var(--text-2)" stroke-width="1.5"/>`)).join('') : ''}
+      ${rows.some((r) => r.costs) ? line('costs', 'stroke="var(--series-2)" stroke-width="2.5" stroke-linejoin="round"') + rows.map((r, i) => `<circle cx="${cx(i)}" cy="${y(r.costs)}" r="3.5" fill="var(--series-2)"/>`).join('') : ''}
+      ${rows.map((r, i) => `<text class="axis" x="${cx(i)}" y="${h - 8}" text-anchor="middle">${esc(slot < 36 ? monthLabel(r.month, { month: 'narrow' }) : monthLabel(r.month, { month: 'short' }))}</text>`).join('')}
     </svg>`;
     box.querySelectorAll('.hit').forEach((hit) => {
       hit.addEventListener('pointermove', (ev) => {
         const r = rows[+hit.dataset.i];
         const lines = series.filter((s) => r[s.k]).map((s) => `<div class="tip-row"><i style="background:${s.color}"></i>${s.label}<b>${esc(money(r[s.k]))}</b></div>`).join('');
-        showTip(`<div class="tip-label">${esc(monthLabel(r.month, { month: 'long', year: 'numeric' }))}${r.isActual ? ' · actual' : r.paused ? ' · summer pause' : ' · forecast'}</div>
-          ${lines}<div class="tip-row"><i style="background:var(--series-2)"></i>Costs<b>${esc(money(r.costs))}</b></div>
+        const vs = r.plan != null ? `<div class="tip-row"><i class="dash"></i>Plan<b>${esc(money(r.plan))}</b></div>` : '';
+        showTip(`<div class="tip-label">${esc(monthLabel(r.month, { month: 'long', year: 'numeric' }))}${r.kind === 'past' ? ' · actual' : r.kind === 'current' ? ' · this month' : r.paused ? ' · summer pause' : ' · forecast'}</div>
+          ${lines}${vs}<div class="tip-row"><i style="background:var(--series-2)"></i>Costs<b>${esc(money(r.costs))}</b></div>
+          ${r.kind === 'current' && r.actual != null ? `<div class="tip-row">Collected so far<b>${esc(money(r.actual))}</b></div>` : ''}
           <div class="tip-value">${esc(money(r.net))} profit</div>`, ev.clientX, ev.clientY);
       });
       hit.addEventListener('pointerleave', hideTip);
@@ -229,30 +317,40 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
 
   function drawTable() {
     let run = 0;
-    const cell = (v, cls = '') => `<td class="${cls}">${esc(money(v))}</td>`;
+    const cell = (v, cls = '') => `<td class="${cls}">${v == null ? '<span class="muted">—</span>' : esc(money(v))}</td>`;
+    const varCell = (diff, base, muted) => {
+      if (base == null || diff == null) return '<td><span class="muted">—</span></td>';
+      const v = verdict(diff, base);
+      const text = v.word === 'On track' && Math.abs(diff) < 0.5 ? 'On track' : `${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}`;
+      return `<td><span class="fc-var ${v.cls}${muted ? ' soft' : ''}" title="${esc(v.word)}${muted ? ' (forecast)' : ''}">${esc(text)}</span></td>`;
+    };
     const monthRows = view.rows.map((r) => {
       run += r.net;
-      const tag = r.isActual ? ' <span class="muted">actual</span>' : r.paused ? ' <span class="muted">paused</span>' : '';
-      return `<tr class="${r.paused ? 'paused' : ''}${r.isActual ? ' actual' : ''}"><td>${esc(monthLabel(r.month, { month: 'short', year: 'numeric' }))}${tag}</td>
-        ${cell(r.revenue)}<td title="${esc(r.costItems.map((c) => `${c.name}: ${money(c.amount, 2)}`).join('\n'))}">${esc(money(r.costs))}</td>
+      const tag = r.kind === 'past' ? '' : r.kind === 'current' ? ' <span class="muted">this month</span>' : r.paused ? ' <span class="muted">paused</span>' : '';
+      // Actual: collected for months gone; for this month and later, the latest forecast (shown softer).
+      const actualCell = r.kind === 'past' ? cell(r.actual)
+        : `<td class="fc-fore" title="${r.kind === 'current' ? `Forecast for the month · ${esc(money(r.actual || 0))} collected so far` : 'Latest forecast'}">${esc(money(r.value))}${r.kind === 'current' ? `<div class="fc-sofar">${esc(money(r.actual || 0))} so far</div>` : ''}</td>`;
+      return `<tr class="${r.paused && r.kind !== 'past' ? 'paused' : ''} ${r.kind}"><td>${esc(monthLabel(r.month, { month: 'short', year: 'numeric' }))}${tag}</td>
+        ${cell(r.plan)}${actualCell}${varCell(r.plan == null ? null : r.value - r.plan, r.plan, r.kind !== 'past')}
+        <td title="${esc(r.costItems.map((c) => `${c.name}: ${money(c.amount, 2)}`).join('\n'))}">${esc(money(r.costs))}</td>
         ${cell(r.net, r.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`;
     }).join('');
     const yearRow = (y, cls) => { run = cls === 'first' ? run : run + y.net; return `<tr class="fc-year ${cls}"><td>${esc(y.label)} <span class="muted">${esc(y.sub)}${Math.round(y.joined) ? ` · +${Math.round(y.joined).toLocaleString('en-GB')} new` : ''}</span></td>
-      ${cell(y.revenue)}${cell(y.costs)}${cell(y.net, y.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`; };
+      ${cell(y.plan)}${cell(y.value)}${varCell(y.plan == null ? null : y.value - y.plan, y.plan, true)}${cell(y.costs)}${cell(y.net, y.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`; };
     const first = yearRow(view.first, 'first');
     const later = view.years.map((y) => yearRow(y, '')).join('');
-    const all = [view.first, ...view.years].reduce((t, y) => ({ revenue: t.revenue + y.revenue, costs: t.costs + y.costs, net: t.net + y.net }), { revenue: 0, costs: 0, net: 0 });
-    $('#fc-table', el).innerHTML = `<thead><tr><th>${mode === 'calendar' ? 'Month' : 'Month'}</th><th>Revenue</th><th>Costs</th><th>Profit</th><th>Running total</th></tr></thead>
+    const all = [view.first, ...view.years].reduce((t, y) => ({ value: t.value + y.value, costs: t.costs + y.costs, net: t.net + y.net, plan: y.plan == null ? t.plan : (t.plan ?? 0) + y.plan }), { value: 0, costs: 0, net: 0, plan: null });
+    $('#fc-table', el).innerHTML = `<thead><tr><th>Month</th><th title="From the saved plan">Predicted</th><th title="Collected for months gone; latest forecast after that">Actual</th><th title="Actual (or latest forecast) minus predicted. Within 5% counts as on track.">Variance</th><th>Costs</th><th>Profit</th><th>Running total</th></tr></thead>
       <tbody>${monthRows}${first}</tbody>
-      <tbody class="fc-years"><tr class="fc-years-head"><th colspan="5">${mode === 'calendar' ? 'Following years' : 'Years 2 to 5'}</th></tr>${later}</tbody>
-      <tfoot><tr><td>5 years</td>${cell(all.revenue)}${cell(all.costs)}${cell(all.net, all.net < 0 ? 'neg' : 'pos')}<td></td></tr></tfoot>`;
+      <tbody class="fc-years"><tr class="fc-years-head"><th colspan="7">${mode === 'calendar' ? 'Following years' : 'Years 2 to 5'}</th></tr>${later}</tbody>
+      <tfoot><tr><td>5 years</td>${cell(all.plan)}${cell(all.value)}${varCell(all.plan == null ? null : all.value - all.plan, all.plan, true)}${cell(all.costs)}${cell(all.net, all.net < 0 ? 'neg' : 'pos')}<td></td></tr></tfoot>`;
   }
 
   function drawEvents() {
     const list = $('#fc-events', el);
-    const shown = view.rows.filter((r) => !r.isActual).map((r) => r.month);
+    const shown = view.rows.filter((r) => r.kind !== 'past').map((r) => r.month);
     const events = fc.events.filter((e) => shown.includes(e.month));
-    $('#fc-events-sub', el).textContent = mode === 'calendar' ? `rest of ${view.title}` : 'next 12 months';
+    $('#fc-events-sub', el).textContent = mode === 'calendar' ? `rest of ${view.title}` : 'rest of Year 1';
     if (!events.length) { list.innerHTML = '<div class="empty">No changes coming up in this period.</div>'; return; }
     list.innerHTML = events.map((e) => `<div class="row"><span class="fc-month">${esc(monthLabel(e.month, { month: 'short', year: '2-digit' }))}</span>
       <div class="grow">${esc(e.text)}</div>${e.delta != null && Math.round(e.delta) ? `<span class="status ${e.delta > 0 ? 'good' : 'critical'}">${esc(signed(e.delta))}/mo</span>` : ''}</div>`).join('');
@@ -305,6 +403,10 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     mode = b.dataset.m; try { localStorage.setItem('forecastMode', mode); } catch {}
     if (data) draw();
   }));
+  $('#fc-plan-btn', el).onclick = async () => {
+    if (data.plan && !confirm('Replace the saved plan with the current forecast? Months already gone keep their actual revenue.')) return;
+    try { await savePlan(false); } catch (e) { toast('Could not save the plan: ' + e.message); }
+  };
   $('#fc-add', el).onclick = () => openDialog(null);
   $('#fc-form', el).addEventListener('submit', async (ev) => {
     const action = ev.submitter?.value;
@@ -344,7 +446,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     const ev = i.type === 'checkbox' ? 'change' : 'input';
     i.addEventListener(ev, () => {
       const k = i.dataset.k;
-      const v = i.type === 'checkbox' ? i.checked : i.value === '' ? (k === 'newSubPrice' ? null : 0) : Number(i.value);
+      const v = i.type === 'checkbox' ? i.checked : i.type === 'month' ? (i.value || null) : i.value === '' ? (k === 'newSubPrice' ? null : 0) : Number(i.value);
       saveAssumption({ [k]: v });
     });
   });

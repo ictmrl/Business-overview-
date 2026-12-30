@@ -53,7 +53,7 @@ test('cancellations, churn and new subscribers', () => {
   const r = rev(buildForecast({ subscriptions: [c], start, assumptions: { pauseSummer: false } }));
   assert.equal(r['2027-02'], 10);
   assert.equal(r['2027-03'], 0);
-  const g = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 10 }], start, assumptions: { newPerMonth: 2, pauseSummer: false } });
+  const g = buildForecast({ subscriptions: [{ status: 'active', monthlyPrice: 10 }], start, assumptions: { newPerMonth: 2, pauseSummer: false, introMonths: 0 } });
   assert.equal(g.months[0].growth, 0);
   assert.equal(g.months[1].growth, 20);
   assert.equal(g.months[2].growth, 40);
@@ -98,7 +98,7 @@ test('growing new subscribers: rate rises smoothly from year to year', async () 
   const mid = newSubsInMonth(11.5, a);        // year boundary: half way
   assert.equal(mid, 5);
   assert.ok(newSubsInMonth(9, a) > 2 && newSubsInMonth(9, a) < 5);
-  const f = buildForecast({ subscriptions: [], start, months: 24, assumptions: { ...a, newSubPrice: 10, pauseSummer: false } });
+  const f = buildForecast({ subscriptions: [], start, months: 24, assumptions: { ...a, newSubPrice: 10, pauseSummer: false, introMonths: 0 } });
   const y1 = f.months.slice(0, 12).reduce((t, r) => t + r.joined, 0);
   const y2 = f.months.slice(12, 24).reduce((t, r) => t + r.joined, 0);
   assert.ok(y1 > 22 && y1 < 40, `year 1 joins ${y1}`);
@@ -107,4 +107,12 @@ test('growing new subscribers: rate rises smoothly from year to year', async () 
   // Nobody joins in the summer pause.
   const p = buildForecast({ subscriptions: [], start, months: 12, assumptions: { ...a } });
   assert.equal(p.months.find((r) => r.month === '2027-07').joined, 0);
+});
+
+test('new subscribers pay half price for their first three months', () => {
+  const f = buildForecast({ subscriptions: [], start, months: 8, assumptions: { newPerMonth: 1, newSubPrice: 20, pauseSummer: false } });
+  // Month 1: one at £10. Month 4: four subscribers, the first now on full price (£20), three still at £10.
+  assert.equal(f.months[1].growth, 10);
+  assert.equal(f.months[3].growth, 30);
+  assert.equal(f.months[4].growth, 20 + 10 + 10 + 10);
 });

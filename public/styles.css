@@ -653,3 +653,16 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
 .fc-years-in input { padding: 8px 8px; }
 #fa-growth-sum { display: block; margin-top: 8px; }
 #fa-gmode { justify-self: start; }
+.fc-plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; font-size: 12.5px; margin: 0 0 6px; }
+.fc-legend i.line.dashed { background: repeating-linear-gradient(90deg, var(--text-2) 0 5px, transparent 5px 8px); }
+.tip-row i.dash { width: 10px; height: 2px; background: var(--text-2); }
+.fc-var { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+.fc-var.good { color: var(--good-text); background: color-mix(in srgb, var(--good-text) 14%, transparent); }
+.fc-var.critical { color: var(--bad-text); background: color-mix(in srgb, var(--bad-text) 14%, transparent); }
+.fc-var.neutral { color: var(--text-2); background: var(--surface-2); }
+.fc-var.soft { opacity: .7; font-weight: 500; }
+.fc-table td.fc-fore { color: var(--text-2); font-style: italic; }
+.fc-sofar { font-size: 11px; font-style: normal; color: var(--muted); }
+.fc-table tr.past td:first-child::after { content: " actual"; color: var(--series-5); font-size: 12px; }
+.mini-hero .v.pos { color: var(--good-text); }
+.fc-two.fc-wide { grid-template-columns: minmax(0, 1fr); }
