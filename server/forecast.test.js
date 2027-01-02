@@ -155,3 +155,15 @@ test('business plan: summer keeps paying subscribers but adds no new ones', asyn
   assert.equal(buildPlan({ start: '2027-06', months: 2, assumptions: { startSubs: 1, newSubPrice: 10, newPerMonth: 1, introMonths: 0, noSummerJoins: false } }).months[1].joined, 1);
   assert.equal(buildPlan({ start: '2027-06', months: 2, assumptions: { startSubs: 1, newSubPrice: 10, pauseSummerRevenue: true } }).months[1].revenue, 0);
 });
+
+test('MRR from Tutorise: paying only, discounts still running taken off', async () => {
+  const { mrrFromSubscriptions } = await import('./forecast.js');
+  const subs = [
+    { status: 'active', monthlyPrice: 35, discount: { percentOff: 50, endsAt: '2027-03-01' }, children: [] },
+    { status: 'active', monthlyPrice: 35, discount: { percentOff: 50, endsAt: '2026-12-01' }, children: [] },  // ended
+    { status: 'active', monthlyPrice: 0, discount: null, children: [{ monthlyPrice: 20 }, { monthlyPrice: 15 }] },  // per child
+    { status: 'trialing', monthlyPrice: 35, children: [] },
+  ];
+  assert.deepEqual(mrrFromSubscriptions(subs, '2027-01-02'), { net: 17.5 + 35 + 35, gross: 105, paying: 3, discounted: 1 });
+  assert.equal(mrrFromSubscriptions([], '2027-01-02'), null);
+});

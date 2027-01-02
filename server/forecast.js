@@ -180,3 +180,27 @@ export function forecastRouter(getSnapshot) {
 
   return r;
 }
+
+/**
+ * MRR from Tutorise's subscription list: paying subscriptions only, at what
+ * they pay now (discounts still running taken off). Also the list price
+ * before discounts. Returns null when there's nothing to go on.
+ */
+export function mrrFromSubscriptions(list, today = new Date().toISOString().slice(0, 10)) {
+  const paying = (list || []).filter((s) => s.status === 'active');
+  if (!paying.length) return null;
+  let gross = 0, net = 0, discounted = 0;
+  for (const s of paying) {
+    const kids = s.children || [];
+    const price = kids.length && kids.every((c) => c.monthlyPrice != null) ? kids.reduce((x, c) => x + c.monthlyPrice, 0) : Number(s.monthlyPrice) || 0;
+    const d = s.discount;
+    const running = d && (!d.endsAt || d.endsAt > today);
+    let pays = price;
+    if (running && d.percentOff) pays = price * (1 - d.percentOff / 100);
+    else if (running && d.amountOff) pays = Math.max(0, price - d.amountOff);
+    if (pays < price) discounted += 1;
+    gross += price; net += pays;
+  }
+  const r2 = (v) => Math.round(v * 100) / 100;
+  return { net: r2(net), gross: r2(gross), paying: paying.length, discounted };
+}

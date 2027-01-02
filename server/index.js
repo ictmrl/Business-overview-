@@ -18,7 +18,7 @@ import { fetchCosts, costsConfigured, resetCostsCache, costsFromStats } from './
 import { startUptime, uptimeSnapshot, checkAll, parseUrls } from './sources/uptime.js';
 import * as mail from './sources/email.js';
 import { tasksRouter, tasksSummary, overdueTasks } from './tasks.js';
-import { forecastRouter, setForecastData, normalizeForecast } from './forecast.js';
+import { forecastRouter, setForecastData, normalizeForecast, mrrFromSubscriptions } from './forecast.js';
 import { pushRouter, checkForNotifications, badgeParts } from './push.js';
 import { cannedRouter } from './canned.js';
 import { marketingRouter, shareHandler } from './marketing/router.js';
@@ -144,6 +144,14 @@ async function collect() {
   const fc = normalizeForecast(stats.forecastRaw);
   setForecastData(fc || [], fc ? (out.sources.stats?.state === 'demo' ? 'demo' : 'tutorise') : (out.sources.stats?.state === 'live' ? 'missing' : 'none'));
   delete out.forecastRaw;
+  // MRR after discounts, from Tutorise's subscription details (price and any
+  // discount still running). Stripe's figure is list price, so it's kept as
+  // the 'before discounts' figure.
+  const net = mrrFromSubscriptions(fc);
+  if (net) {
+    const listPrice = out.sources.stripe?.state === 'live' && out.revenue?.mrr != null ? out.revenue.mrr : net.gross;
+    out.revenue = { ...(out.revenue || {}), mrr: net.net, mrrList: listPrice, mrrDiscounted: net.discounted, mrrSource: 'tutorise' };
+  }
   let billing = null, billingError = '';
   if (costsConfigured(s.costs)) {
     try { billing = await fetchCosts(s.costs); billingError = billing.errors.join(' · '); }
