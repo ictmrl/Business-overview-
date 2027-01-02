@@ -35,6 +35,8 @@ export const DEFAULT_ASSUMPTIONS = {
   // Business-plan model (buildPlan): the dashboard's own prediction.
   startSubs: null,       // subscribers at the start of Year 1
   juneLeave: 0,          // % of subscribers who finish after each June (Year 11s)
+  noSummerJoins: true,   // no new subscribers in July and August (existing ones keep paying)
+  pauseSummerRevenue: false, // no revenue at all in July and August
 };
 
 export const FREQUENCIES = {
@@ -268,12 +270,13 @@ export function buildPlan({ assumptions = {}, start, months = 60, expenses = [],
   const out = [];
   for (let k = 0; k < months; k++) {
     const m = addMonths(start, k);
-    const paused = a.pauseSummer && (calMonth(m) === 7 || calMonth(m) === 8);
+    const summer = calMonth(m) === 7 || calMonth(m) === 8;
+    const paused = !!a.pauseSummerRevenue && summer;
     const before = groups.reduce((x, g) => x + g.n, 0);
     if (k > 0) for (const g of groups) g.n *= 1 - churn;
     if (k > 0 && calMonth(m) === 7) for (const g of groups) g.n *= 1 - june;
     const left = before - groups.reduce((x, g) => x + g.n, 0);
-    const joined = paused ? 0 : newSubsInMonth(k, a);
+    const joined = paused || (a.noSummerJoins && summer) ? 0 : newSubsInMonth(k, a);
     if (joined) groups.push({ k, n: joined, intro: true, paid: 0 });
     const row = { month: m, full: 0, intro: 0, revenue: 0, subs: groups.reduce((x, g) => x + g.n, 0), joined, left, paused, costs: 0, costItems: [], net: 0 };
     // The offer lasts for the first iM months actually paid, so months in

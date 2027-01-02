@@ -94,7 +94,7 @@ function cleanAssumptions(b) {
   if ('year1End' in b && (b.year1End === null || isMonth(b.year1End))) out.year1End = b.year1End;
   if ('growthMode' in b) out.growthMode = b.growthMode === 'ramp' ? 'ramp' : 'flat';
   if ('growthByYear' in b && Array.isArray(b.growthByYear)) out.growthByYear = b.growthByYear.slice(0, 5).map((v) => Math.max(0, Math.min(100000, num(v) ?? 0)));
-  for (const k of ['pauseSummer', 'year11Leave', 'includeAi', 'introExisting']) if (k in b) out[k] = !!b[k];
+  for (const k of ['pauseSummer', 'year11Leave', 'includeAi', 'introExisting', 'noSummerJoins', 'pauseSummerRevenue']) if (k in b) out[k] = !!b[k];
   return out;
 }
 

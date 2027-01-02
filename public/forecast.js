@@ -68,7 +68,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
           </div>
           <div class="field"><label for="fa-churn">Monthly cancellations</label><div class="fc-input"><input type="number" id="fa-churn" data-k="churn" min="0" max="100" step="0.5"><span>% a month</span></div></div>
           <div class="field"><label for="fa-june">Finish each June (Year 11s)</label><div class="fc-input"><input type="number" id="fa-june" data-k="juneLeave" min="0" max="100" step="1"><span>% of subscribers</span></div></div>
-          <label class="check"><input type="checkbox" data-k="pauseSummer"> No revenue in July and August</label>
+          <label class="check"><input type="checkbox" data-k="noSummerJoins"> No new subscribers in July and August <span class="muted">(existing subscribers keep paying)</span></label>
+          <label class="check"><input type="checkbox" data-k="pauseSummerRevenue"> No revenue at all in July and August</label>
           <label class="check"><input type="checkbox" data-k="includeAi"> Include AI usage costs <span class="muted" id="fa-ai"></span></label>
         </div>
       </div>
@@ -183,7 +184,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     // (counted as converting when the trial ends). No new sales, no churn.
     const held = (data.subscriptions || []).filter((s) => s.status === 'active' || (s.status === 'trialing' && s.hasPaymentMethod));
     cm = buildForecast({ subscriptions: held, start: now, months: Math.max(1, monthsBetween(now, lastNeeded) + 1),
-      assumptions: { ...data.assumptions, trialConversion: 100, churn: 0, newPerMonth: 0, growthMode: 'flat' } });
+      assumptions: { ...data.assumptions, trialConversion: 100, churn: 0, newPerMonth: 0, growthMode: 'flat', pauseSummer: !!fc.assumptions.pauseSummerRevenue } });
     cm.heldCount = { paying: held.filter((s) => s.status === 'active').length, trials: held.filter((s) => s.status === 'trialing').length, trialsNoCard: (data.subscriptions || []).filter((s) => s.status === 'trialing' && !s.hasPaymentMethod).length };
     const span = (rows) => `${monthLabel(rows[0].month, { month: 'short', year: 'numeric' })} – ${monthLabel(rows.at(-1).month, { month: 'short', year: 'numeric' })}`;
     const range = (from, len) => Array.from({ length: len }, (_, i) => monthRow(addMonths(from, i), now));

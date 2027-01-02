@@ -133,24 +133,25 @@ test('business plan: 3 subscribers at £35, half price for 3 months, then full',
   const { buildPlan } = await import('../public/forecast-core.js');
   const p = buildPlan({ start: '2026-12', months: 9, assumptions: { startSubs: 3, newSubPrice: 35, introExisting: true } });
   assert.deepEqual(p.months.slice(0, 5).map((r) => r.revenue), [52.5, 52.5, 52.5, 105, 105]);
-  assert.equal(p.months.find((r) => r.month === '2027-07').revenue, 0);  // summer pause
+  assert.equal(p.months.find((r) => r.month === '2027-07').revenue, 105);  // still paying in the summer
   // New subscribers join from the next month on the offer; June leavers go after June.
   const q = buildPlan({ start: '2026-12', months: 9, assumptions: { startSubs: 10, newSubPrice: 10, newPerMonth: 1, introMonths: 0, juneLeave: 50, pauseSummer: false } });
   assert.equal(q.months[0].revenue, 100);
   assert.equal(q.months[1].revenue, 110);
-  assert.equal(q.months.find((r) => r.month === '2027-07').revenue, (10 + 6) / 2 * 10 + 10);
+  assert.equal(q.months.find((r) => r.month === '2027-07').revenue, (10 + 6) / 2 * 10);  // half finish after June; nobody joins in July
 });
 
-test('business plan: no one joins in the summer, and the offer is not used up by it', async () => {
+test('business plan: summer keeps paying subscribers but adds no new ones', async () => {
   const { buildPlan } = await import('../public/forecast-core.js');
-  const p = buildPlan({ start: '2027-06', months: 6, assumptions: { startSubs: 2, newSubPrice: 20, newPerMonth: 1 } });
+  const p = buildPlan({ start: '2027-06', months: 4, assumptions: { startSubs: 2, newSubPrice: 20, newPerMonth: 3, introMonths: 0, juneLeave: 50 } });
   const at = (m) => p.months.find((r) => r.month === m);
   assert.equal(at('2027-07').joined, 0);
   assert.equal(at('2027-08').joined, 0);
-  // June starters: half price in June, September and October; full from November.
-  // September adds one new subscriber (half price).
-  assert.equal(at('2027-06').revenue, 20);
-  assert.equal(at('2027-09').revenue, 30);
-  assert.equal(at('2027-10').revenue, 40);
-  assert.equal(at('2027-11').revenue, 40 + 10 + 10 + 10);  // plus September, October and November joiners at half price
+  assert.equal(at('2027-06').revenue, 40);
+  assert.equal(at('2027-07').revenue, 20);   // half finish after June; the rest keep paying
+  assert.equal(at('2027-08').revenue, 20);
+  assert.equal(at('2027-09').revenue, 20 + 60);  // joining again from September
+  // Both off: new subscribers in the summer too. Revenue pause on: nothing in July and August.
+  assert.equal(buildPlan({ start: '2027-06', months: 2, assumptions: { startSubs: 1, newSubPrice: 10, newPerMonth: 1, introMonths: 0, noSummerJoins: false } }).months[1].joined, 1);
+  assert.equal(buildPlan({ start: '2027-06', months: 2, assumptions: { startSubs: 1, newSubPrice: 10, pauseSummerRevenue: true } }).months[1].revenue, 0);
 });
