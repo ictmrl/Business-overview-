@@ -68,6 +68,7 @@ function demoForecast() {
       id: 'demo_' + i, status: trialing ? 'trialing' : 'active', monthlyPrice: price,
       discount: !trialing && rnd() > 0.6 ? { percentOff: 50, endsAt: day(1 + Math.floor(rnd() * 4)) } : null,
       trialEndsAt: trialing ? day(Math.floor(rnd() * 2)) : null,
+      hasPaymentMethod: trialing && rnd() > 0.4,
       cancelAt: rnd() > 0.95 ? day(2 + Math.floor(rnd() * 4)) : null,
       children,
     };

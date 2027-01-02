@@ -3,7 +3,7 @@
 //               figures entered under Assumptions (no Tutorise data);
 //   Actual    - the money actually collected each month.
 // Plus monthly cost line items, which feed both.
-import { buildPlan, FREQUENCIES, addMonths, monthLabel, monthsBetween, expenseInMonth } from './forecast-core.js';
+import { buildPlan, buildForecast, FREQUENCIES, addMonths, monthLabel, monthsBetween, expenseInMonth } from './forecast-core.js';
 import { showTip, hideTip, compact } from './charts.js';
 
 const SERIES = [
@@ -17,7 +17,7 @@ const thisMonth = () => {
 };
 
 export function renderForecastView(el, { api, toast, $, $$, esc }) {
-  let data = null, fc = null, view = null, editing = null, saveT, mode = 'rolling';
+  let data = null, fc = null, cm = null, view = null, editing = null, saveT, mode = 'rolling';
   try { mode = localStorage.getItem('forecastMode') === 'calendar' ? 'calendar' : 'rolling'; } catch {}
   const money = (v, dp = 0) => (v == null ? '—' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: data?.currency || 'GBP', maximumFractionDigits: dp, minimumFractionDigits: dp }).format(v));
   const num0 = (v) => Math.round(v).toLocaleString('en-GB');
@@ -36,7 +36,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       <div class="chart-box" id="fc-chart" style="height:300px"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Month by month</h3><span class="sub">predicted against actual, then yearly totals</span></div>
+      <div class="card-head"><h3>Month by month</h3><span class="sub">predicted, committed, still to win, and actual</span></div>
+      <div class="muted fc-note" id="fc-commit-note"></div>
       <div class="fc-table-wrap"><table class="fc-table" id="fc-table"></table></div>
     </div>
     <div class="grid fc-two">
@@ -153,7 +154,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
   function monthRow(m, now) {
     const kind = monthsBetween(m, now) > 0 ? 'past' : m === now ? 'current' : 'future';
     const p = fc.months.find((r) => r.month === m) || null;
-    const row = { month: m, kind, plan: p ? p.revenue : null, full: p?.full || 0, intro: p?.intro || 0, joined: p?.joined || 0, subs: p?.subs ?? null, paused: p?.paused || false, actual: null };
+    const c = kind === 'past' ? null : cm.months.find((r) => r.month === m)?.revenue ?? null;
+    const row = { month: m, kind, committed: c, toWin: c != null && p ? p.revenue - c : null, plan: p ? p.revenue : null, full: p?.full || 0, intro: p?.intro || 0, joined: p?.joined || 0, subs: p?.subs ?? null, paused: p?.paused || false, actual: null };
     if (kind === 'future') return { ...row, costs: p?.costs || 0, costItems: p?.costItems || [], net: (p?.revenue || 0) - (p?.costs || 0) };
     const a = actualFor(m);
     row.actual = a.revenue;
@@ -166,14 +168,23 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     plan: r.plan == null ? t.plan : (t.plan ?? 0) + r.plan,
     actual: r.actual == null ? t.actual : (t.actual ?? 0) + r.actual,
     planToDate: r.actual == null || r.plan == null ? t.planToDate : t.planToDate + r.plan,
+    committed: r.committed == null ? t.committed : (t.committed ?? 0) + r.committed,
+    toWin: r.toWin == null ? t.toWin : (t.toWin ?? 0) + r.toWin,
     costs: t.costs + r.costs, net: t.net + r.net, joined: t.joined + r.joined,
-  }), { plan: null, actual: null, planToDate: 0, costs: 0, net: 0, joined: 0 });
+  }), { plan: null, actual: null, planToDate: 0, committed: null, toWin: null, costs: 0, net: 0, joined: 0 });
 
   function buildView() {
     const now = thisMonth(), first = startMonth(), n = year1Length();
     const yr = Number(now.slice(0, 4));
     const lastNeeded = mode === 'calendar' ? `${yr + 4}-12` : addMonths(first, n + 47);
     fc = buildPlan({ assumptions: data.assumptions, start: first, months: Math.max(1, monthsBetween(first, lastNeeded) + 1), expenses: data.expenses, aiMonthly: data.aiMonthly });
+    // Committed: what the subscriptions already in place will bring in, from
+    // this month on. Paying subscribers, plus trials with a card entered
+    // (counted as converting when the trial ends). No new sales, no churn.
+    const held = (data.subscriptions || []).filter((s) => s.status === 'active' || (s.status === 'trialing' && s.hasPaymentMethod));
+    cm = buildForecast({ subscriptions: held, start: now, months: Math.max(1, monthsBetween(now, lastNeeded) + 1),
+      assumptions: { ...data.assumptions, trialConversion: 100, churn: 0, newPerMonth: 0, growthMode: 'flat' } });
+    cm.heldCount = { paying: held.filter((s) => s.status === 'active').length, trials: held.filter((s) => s.status === 'trialing').length, trialsNoCard: (data.subscriptions || []).filter((s) => s.status === 'trialing' && !s.hasPaymentMethod).length };
     const span = (rows) => `${monthLabel(rows[0].month, { month: 'short', year: 'numeric' })} – ${monthLabel(rows.at(-1).month, { month: 'short', year: 'numeric' })}`;
     const range = (from, len) => Array.from({ length: len }, (_, i) => monthRow(addMonths(from, i), now));
     if (mode === 'calendar') {
@@ -214,7 +225,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     $('#fc-cost-k', el).textContent = `Costs · ${view.title}`;
     $('#fc-net-k', el).textContent = `Predicted profit · ${view.title}`;
     $('#fc-rev', el).textContent = money(t.plan ?? 0);
-    $('#fc-rev-s', el).textContent = t.actual != null ? `${money(t.actual)} actual so far` : 'nothing collected in this period yet';
+    $('#fc-rev-s', el).textContent = [t.actual != null ? `${money(t.actual)} actual so far` : null, t.committed != null ? `${money(t.committed)} committed` : null, t.toWin != null ? `${t.toWin >= 0 ? `${money(t.toWin)} to win` : `${money(-t.toWin)} more committed than predicted`}` : null].filter(Boolean).join(' · ');
     $('#fc-cost', el).textContent = money(t.costs);
     $('#fc-cost-s', el).textContent = `${data.expenses.length} cost item${data.expenses.length === 1 ? '' : 's'}${fc.assumptions.includeAi && data.aiMonthly ? ' + AI usage' : ''}`;
     const net = $('#fc-net', el);
@@ -240,6 +251,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     $('#fa-growth-sum', el).textContent = `Joining: ${yearsJoin.map((x, y) => `${num0(x)} in year ${y + 1}`).join(', ')}. Subscribers at the end of Year 1: about ${num0(endSubs(n1 - 1))}; end of Year 2: ${num0(endSubs(n1 + 11))}.`;
     void first;
 
+    $('#fc-commit-note', el).textContent = cm ? `Committed counts ${cm.heldCount.paying} paying subscriber${cm.heldCount.paying === 1 ? '' : 's'} and ${cm.heldCount.trials} trial${cm.heldCount.trials === 1 ? '' : 's'} with a card entered${cm.heldCount.trialsNoCard ? ` (${cm.heldCount.trialsNoCard} trial${cm.heldCount.trialsNoCard === 1 ? '' : 's'} without a card left out)` : ''}, from Tutorise.` : '';
     drawChart();
     drawTable();
     drawCosts();
@@ -253,8 +265,9 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
     const rows = view.rows;
     const hasActual = rows.some((r) => r.actual != null);
     $('#fc-legend', el).innerHTML = SERIES.map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')
+      + '<span><i class="line" style="background:var(--series-3)"></i>Committed</span>'
       + (hasActual ? '<span><i class="line" style="background:var(--series-5)"></i>Actual</span>' : '') + '<span><i class="line dashed"></i>Costs</span>';
-    const top = Math.max(1, ...rows.map((r) => Math.max(r.plan || 0, r.costs, r.actual || 0)));
+    const top = Math.max(1, ...rows.map((r) => Math.max(r.plan || 0, r.costs, r.actual || 0, r.committed || 0)));
     const step = niceStep(top / 4), max = Math.ceil((top * 1.05) / step) * step;
     const y = (v) => pad.t + ih - (v / max) * ih;
     const slot = iw / rows.length, bw = Math.min(46, slot * 0.62);
@@ -276,6 +289,7 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       ${ticks.map((v) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end">£${esc(compact(v))}</text>`).join('')}
       ${bars}
       ${rows.some((r) => r.costs) ? line('costs', 'stroke="var(--series-2)" stroke-width="2" stroke-dasharray="5 4"') : ''}
+      ${line('committed', 'stroke="var(--series-3)" stroke-width="2.5" stroke-linejoin="round"')}${rows.map((r, i) => (r.committed == null ? '' : `<circle cx="${cx(i)}" cy="${y(r.committed)}" r="3" fill="var(--series-3)"/>`)).join('')}
       ${hasActual ? line('actual', 'stroke="var(--series-5)" stroke-width="3" stroke-linejoin="round"') + rows.map((r, i) => (r.actual == null ? '' : `<circle cx="${cx(i)}" cy="${y(r.actual)}" r="4.5" fill="var(--series-5)" stroke="var(--surface)" stroke-width="1.5"/>`)).join('') : ''}
       ${rows.map((r, i) => `<text class="axis" x="${cx(i)}" y="${h - 8}" text-anchor="middle">${esc(slot < 36 ? monthLabel(r.month, { month: 'narrow' }) : monthLabel(r.month, { month: 'short' }))}</text>`).join('')}
     </svg>`;
@@ -285,6 +299,8 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
         const lines = SERIES.filter((s) => r[s.k]).map((s) => `<div class="tip-row"><i style="background:${s.color}"></i>${s.label}<b>${esc(money(r[s.k]))}</b></div>`).join('');
         showTip(`<div class="tip-label">${esc(monthLabel(r.month, { month: 'long', year: 'numeric' }))}${r.paused ? ' · summer pause' : ''}</div>
           ${lines}${r.plan != null ? `<div class="tip-row">Predicted<b>${esc(money(r.plan))}</b></div>` : ''}
+          ${r.committed != null ? `<div class="tip-row"><i style="background:var(--series-3)"></i>Committed<b>${esc(money(r.committed))}</b></div>` : ''}
+          ${r.toWin != null ? `<div class="tip-row">To win<b>${esc(r.toWin > 0.5 ? money(r.toWin) : 'covered')}</b></div>` : ''}
           ${r.actual != null ? `<div class="tip-row"><i style="background:var(--series-5)"></i>Actual${r.kind === 'current' ? ' so far' : ''}<b>${esc(money(r.actual))}</b></div>` : ''}
           ${r.subs != null ? `<div class="tip-row">Predicted subscribers<b>${esc(num0(r.subs))}</b></div>` : ''}
           <div class="tip-row"><i style="background:var(--series-2)"></i>Costs<b>${esc(money(r.costs))}</b></div>`, ev.clientX, ev.clientY);
@@ -301,13 +317,16 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       const v = verdict(diff, base);
       return `<td><span class="fc-var ${v.cls}${soft ? ' soft' : ''}" title="${esc(v.word)}">${esc(v.word === 'On track' && Math.abs(diff) < 0.5 ? 'On track' : signedMoney(diff))}</span></td>`;
     };
+    // To win: predicted minus committed, the new sales still needed.
+    const winCell = (v) => (v == null ? '<td><span class="muted">—</span></td>'
+      : `<td class="${v > 0.5 ? 'fc-win' : 'pos'}" title="${v > 0.5 ? 'New sales still needed this month' : 'Already covered by committed revenue'}">${v > 0.5 ? esc(money(v)) : v < -0.5 ? `+${esc(money(-v))} over` : 'Covered'}</td>`);
     const monthRows = view.rows.map((r) => {
       run += r.net;
       const tag = r.kind === 'current' ? ' <span class="muted">so far</span>' : r.paused ? ' <span class="muted">paused</span>' : '';
       const diff = r.actual != null && r.plan != null ? r.actual - r.plan : null;
       return `<tr class="${r.paused ? 'paused' : ''} ${r.kind}"><td>${esc(monthLabel(r.month, { month: 'short', year: 'numeric' }))}${tag}</td>
         <td title="${r.subs != null ? `About ${esc(num0(r.subs))} subscribers` : ''}">${r.plan == null ? '<span class="muted">—</span>' : esc(money(r.plan))}</td>
-        ${cell(r.actual)}${varCell(diff, r.plan, r.kind === 'current')}
+        ${cell(r.committed)}${winCell(r.toWin)}${cell(r.actual)}${varCell(diff, r.plan, r.kind === 'current')}
         <td title="${esc(r.costItems.map((c) => `${c.name}: ${money(c.amount, 2)}`).join('\n'))}">${esc(money(r.costs))}</td>
         ${cell(r.net, r.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`;
     }).join('');
@@ -315,15 +334,15 @@ export function renderForecastView(el, { api, toast, $, $$, esc }) {
       run = cls === 'first' ? run : run + y.net;
       const diff = y.actual != null ? y.actual - y.planToDate : null;
       return `<tr class="fc-year ${cls}"><td>${esc(y.label)} <span class="muted">${esc(y.sub)}${Math.round(y.joined) ? ` · +${num0(y.joined)} new` : ''}</span></td>
-        ${cell(y.plan)}<td>${y.actual == null ? '<span class="muted">—</span>' : `${esc(money(y.actual))}<div class="fc-sofar">to date</div>`}</td>${varCell(diff, y.planToDate, true)}${cell(y.costs)}${cell(y.net, y.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`;
+        ${cell(y.plan)}${cell(y.committed)}${winCell(y.toWin)}<td>${y.actual == null ? '<span class="muted">—</span>' : `${esc(money(y.actual))}<div class="fc-sofar">to date</div>`}</td>${varCell(diff, y.planToDate, true)}${cell(y.costs)}${cell(y.net, y.net < 0 ? 'neg' : 'pos')}${cell(run, run < 0 ? 'neg' : '')}</tr>`;
     };
     const first = yearRow(view.first, 'first');
     const later = view.years.map((y) => yearRow(y, '')).join('');
-    const all = [view.first, ...view.years].reduce((t, y) => ({ plan: t.plan + (y.plan || 0), costs: t.costs + y.costs, net: t.net + y.net }), { plan: 0, costs: 0, net: 0 });
-    $('#fc-table', el).innerHTML = `<thead><tr><th>Month</th><th title="The dashboard's prediction, from Assumptions">Predicted</th><th title="Money actually collected">Actual</th><th title="Actual minus predicted. Within 5% counts as on track.">Variance</th><th>Costs</th><th title="Actual for months gone, predicted after">Profit</th><th>Running total</th></tr></thead>
+    const all = [view.first, ...view.years].reduce((t, y) => ({ plan: t.plan + (y.plan || 0), committed: t.committed + (y.committed || 0), toWin: t.toWin + (y.toWin || 0), costs: t.costs + y.costs, net: t.net + y.net }), { plan: 0, committed: 0, toWin: 0, costs: 0, net: 0 });
+    $('#fc-table', el).innerHTML = `<thead><tr><th>Month</th><th title="The dashboard's prediction, from Assumptions">Predicted</th><th title="Expected from subscriptions already in place: paying subscribers and trials with a card entered">Committed</th><th title="Predicted minus committed: new sales still needed">To win</th><th title="Money actually collected">Actual</th><th title="Actual minus predicted. Within 5% counts as on track.">Variance</th><th>Costs</th><th title="Actual for months gone, predicted after">Profit</th><th>Running total</th></tr></thead>
       <tbody>${monthRows}${first}</tbody>
-      <tbody class="fc-years"><tr class="fc-years-head"><th colspan="7">${mode === 'calendar' ? 'Following years' : 'Years 2 to 5'}</th></tr>${later}</tbody>
-      <tfoot><tr><td>5 years</td>${cell(all.plan)}<td></td><td></td>${cell(all.costs)}${cell(all.net, all.net < 0 ? 'neg' : 'pos')}<td></td></tr></tfoot>`;
+      <tbody class="fc-years"><tr class="fc-years-head"><th colspan="9">${mode === 'calendar' ? 'Following years' : 'Years 2 to 5'}</th></tr>${later}</tbody>
+      <tfoot><tr><td>5 years</td>${cell(all.plan)}${cell(all.committed)}${winCell(all.toWin)}<td></td><td></td>${cell(all.costs)}${cell(all.net, all.net < 0 ? 'neg' : 'pos')}<td></td></tr></tfoot>`;
   }
 
   function drawCosts() {

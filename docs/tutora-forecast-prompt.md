@@ -19,6 +19,7 @@ Return one entry per subscription whose status is **active** or **trialing**. Do
       "trialEndsAt": null,
       "cancelAt": null,
       "startedAt": "2026-12-03",
+      "hasPaymentMethod": true,
       "children": [ { "yearGroup": 11 }, { "yearGroup": 7 } ]
     }
   ]
@@ -37,6 +38,7 @@ Field rules:
 - `trialEndsAt`: YYYY-MM-DD the trial ends, for trialing subscriptions; otherwise `null`.
 - `cancelAt`: YYYY-MM-DD if the subscription is set to cancel (`cancel_at` / `cancel_at_period_end` → current period end); otherwise `null`.
 - `startedAt`: YYYY-MM-DD the subscription started (Stripe `start_date`, or the trial start for a trial). The dashboard uses it to work out when an introductory half-price offer ends.
+- `hasPaymentMethod`: `true` if the customer has a card (payment method) saved, so a trial will be charged automatically when it ends (Stripe: the subscription's `default_payment_method`, or the customer's `invoice_settings.default_payment_method`); otherwise `false`. The dashboard counts trials with a card as committed revenue.
 - `children`: one entry per child (student) on this subscription, with `yearGroup` as a number (Year 7 = 7, Reception = 0). Use `null` if unknown.
   - If we bill **per child**, also give each child's share: `{ "yearGroup": 11, "monthlyPrice": 7.50 }`. If we bill **per family**, leave `monthlyPrice` off the children.
 

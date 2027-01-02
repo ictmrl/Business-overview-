@@ -33,6 +33,7 @@ export function normalizeForecast(raw) {
       trialEndsAt: isDay(s.trialEndsAt) ? s.trialEndsAt.slice(0, 10) : null,
       cancelAt: isDay(s.cancelAt) ? s.cancelAt.slice(0, 10) : null,
       startedAt: isDay(s.startedAt) ? s.startedAt.slice(0, 10) : null,
+      hasPaymentMethod: s.hasPaymentMethod === true || s.cardOnFile === true,
       children: Array.isArray(s.children) ? s.children.map((c) => ({ yearGroup: num(c.yearGroup), monthlyPrice: pounds(c, 'monthlyPrice') })) : [],
     };
   }).filter((s) => s.status === 'active' || s.status === 'trialing');

@@ -666,3 +666,5 @@ details.queries summary { cursor: pointer; color: var(--text-2); margin: 6px 0 1
 .fc-table tr.past td:first-child::after { content: " actual"; color: var(--series-5); font-size: 12px; }
 .mini-hero .v.pos { color: var(--good-text); }
 .fc-two.fc-wide { grid-template-columns: minmax(0, 1fr); }
+.fc-table td.fc-win { color: var(--warning); font-weight: 600; }
+.fc-note { font-size: 12.5px; margin: -4px 0 8px; }
