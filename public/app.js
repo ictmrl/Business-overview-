@@ -662,7 +662,8 @@ function renderOverview(el) {
       countUp($('#h-mrr', el), snap.revenue?.mrr, (n) => money(n, cur));
       { const r = snap.revenue;
         const before = r?.mrrList != null && Math.round(r.mrrList) !== Math.round(r.mrr) ? ` · <span title="Full price, before discounts">${money(r.mrrList, cur)} before discounts</span>` : '';
-        $('#h-mrr-m', el).innerHTML = r ? `<span>${money(r.month, cur)} this month</span>${before}` : ''; }
+        const trials = r?.mrrTrialCount ? ` · <span title="Trials with a card entered that end this month, at what they'll pay">incl. ${money(r.mrrTrials, cur)} from ${r.mrrTrialCount} trial${r.mrrTrialCount === 1 ? '' : 's'} ending this month</span>` : '';
+        $('#h-mrr-m', el).innerHTML = r ? `<span>${money(r.month, cur)} this month</span>${trials}${before}` : ''; }
       { let run = 0; sparkline($('#h-mrr-s', el), (snap.revenue?.history || []).slice(-30).map((d) => (run += d.value || 0)), { color: 'var(--series-7)', animate: isInit }); }
       drawCosts(snap);
 

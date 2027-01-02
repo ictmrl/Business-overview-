@@ -182,25 +182,29 @@ export function forecastRouter(getSnapshot) {
 }
 
 /**
- * MRR from Tutorise's subscription list: paying subscriptions only, at what
- * they pay now (discounts still running taken off). Also the list price
- * before discounts. Returns null when there's nothing to go on.
+ * MRR from Tutorise's subscription list: paying subscriptions at what they
+ * pay now (discounts still running taken off), plus trials with a card
+ * entered that end this month (they're charged when the trial ends; the same
+ * rule as Committed on the Forecast tab). Also the list price of the paying
+ * subscriptions before discounts. Returns null when there's nothing to go on.
  */
 export function mrrFromSubscriptions(list, today = new Date().toISOString().slice(0, 10)) {
+  const monthEnd = `${today.slice(0, 7)}-31`;
   const paying = (list || []).filter((s) => s.status === 'active');
-  if (!paying.length) return null;
-  let gross = 0, net = 0, discounted = 0;
-  for (const s of paying) {
-    const kids = s.children || [];
-    const price = kids.length && kids.every((c) => c.monthlyPrice != null) ? kids.reduce((x, c) => x + c.monthlyPrice, 0) : Number(s.monthlyPrice) || 0;
-    const d = s.discount;
-    const running = d && (!d.endsAt || d.endsAt > today);
-    let pays = price;
-    if (running && d.percentOff) pays = price * (1 - d.percentOff / 100);
-    else if (running && d.amountOff) pays = Math.max(0, price - d.amountOff);
-    if (pays < price) discounted += 1;
-    gross += price; net += pays;
-  }
+  const converting = (list || []).filter((s) => s.status === 'trialing' && s.hasPaymentMethod && s.trialEndsAt && s.trialEndsAt <= monthEnd);
+  if (!paying.length && !converting.length) return null;
+  const priceOf = (s) => { const kids = s.children || []; return kids.length && kids.every((c) => c.monthlyPrice != null) ? kids.reduce((x, c) => x + c.monthlyPrice, 0) : Number(s.monthlyPrice) || 0; };
+  // What it pays on a given day: a discount counts if it hasn't ended by then.
+  const pays = (s, on) => {
+    const price = priceOf(s), d = s.discount;
+    if (!d || (d.endsAt && d.endsAt <= on)) return price;
+    if (d.percentOff) return price * (1 - d.percentOff / 100);
+    if (d.amountOff) return Math.max(0, price - d.amountOff);
+    return price;
+  };
+  let gross = 0, net = 0, discounted = 0, trials = 0;
+  for (const s of paying) { const p = priceOf(s), v = pays(s, today); gross += p; net += v; if (v < p) discounted += 1; }
+  for (const s of converting) trials += pays(s, s.trialEndsAt > today ? s.trialEndsAt : today);
   const r2 = (v) => Math.round(v * 100) / 100;
-  return { net: r2(net), gross: r2(gross), paying: paying.length, discounted };
+  return { net: r2(net + trials), gross: r2(gross), paying: paying.length, discounted, trials: r2(trials), trialCount: converting.length };
 }

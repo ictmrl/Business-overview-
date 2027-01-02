@@ -150,7 +150,7 @@ async function collect() {
   const net = mrrFromSubscriptions(fc);
   if (net) {
     const listPrice = out.sources.stripe?.state === 'live' && out.revenue?.mrr != null ? out.revenue.mrr : net.gross;
-    out.revenue = { ...(out.revenue || {}), mrr: net.net, mrrList: listPrice, mrrDiscounted: net.discounted, mrrSource: 'tutorise' };
+    out.revenue = { ...(out.revenue || {}), mrr: net.net, mrrList: listPrice, mrrDiscounted: net.discounted, mrrTrials: net.trials, mrrTrialCount: net.trialCount, mrrSource: 'tutorise' };
   }
   let billing = null, billingError = '';
   if (costsConfigured(s.costs)) {

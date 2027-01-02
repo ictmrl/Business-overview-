@@ -164,6 +164,13 @@ test('MRR from Tutorise: paying only, discounts still running taken off', async 
     { status: 'active', monthlyPrice: 0, discount: null, children: [{ monthlyPrice: 20 }, { monthlyPrice: 15 }] },  // per child
     { status: 'trialing', monthlyPrice: 35, children: [] },
   ];
-  assert.deepEqual(mrrFromSubscriptions(subs, '2027-01-02'), { net: 17.5 + 35 + 35, gross: 105, paying: 3, discounted: 1 });
+  assert.deepEqual(mrrFromSubscriptions(subs, '2027-01-02'), { net: 17.5 + 35 + 35, gross: 105, paying: 3, discounted: 1, trials: 0, trialCount: 0 });
+  // Trials with a card ending this month count, at what they'll pay; others don't.
+  const t = [
+    { status: 'trialing', monthlyPrice: 35, hasPaymentMethod: true, trialEndsAt: '2027-01-20', discount: { percentOff: 50, endsAt: '2027-04-20' }, children: [] },
+    { status: 'trialing', monthlyPrice: 35, hasPaymentMethod: false, trialEndsAt: '2027-01-20', children: [] },
+    { status: 'trialing', monthlyPrice: 35, hasPaymentMethod: true, trialEndsAt: '2027-02-03', children: [] },
+  ];
+  assert.deepEqual(mrrFromSubscriptions([...subs, ...t], '2027-01-02'), { net: 87.5 + 17.5, gross: 105, paying: 3, discounted: 1, trials: 17.5, trialCount: 1 });
   assert.equal(mrrFromSubscriptions([], '2027-01-02'), null);
 });
