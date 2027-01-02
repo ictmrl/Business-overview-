@@ -140,3 +140,17 @@ test('business plan: 3 subscribers at £35, half price for 3 months, then full',
   assert.equal(q.months[1].revenue, 110);
   assert.equal(q.months.find((r) => r.month === '2027-07').revenue, (10 + 6) / 2 * 10 + 10);
 });
+
+test('business plan: no one joins in the summer, and the offer is not used up by it', async () => {
+  const { buildPlan } = await import('../public/forecast-core.js');
+  const p = buildPlan({ start: '2027-06', months: 6, assumptions: { startSubs: 2, newSubPrice: 20, newPerMonth: 1 } });
+  const at = (m) => p.months.find((r) => r.month === m);
+  assert.equal(at('2027-07').joined, 0);
+  assert.equal(at('2027-08').joined, 0);
+  // June starters: half price in June, September and October; full from November.
+  // September adds one new subscriber (half price).
+  assert.equal(at('2027-06').revenue, 20);
+  assert.equal(at('2027-09').revenue, 30);
+  assert.equal(at('2027-10').revenue, 40);
+  assert.equal(at('2027-11').revenue, 40 + 10 + 10 + 10);  // plus September, October and November joiners at half price
+});

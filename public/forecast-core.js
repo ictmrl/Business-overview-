@@ -249,8 +249,9 @@ export function buildForecast({ subscriptions = [], expenses = [], assumptions =
  * applies the introductory offer, monthly cancellations, June leavers and
  * the summer pause.
  *   subscribers pay `newSubPrice` a month (full price);
- *   each group joining in a month gets `introPercent`% off for `introMonths`
- *   months (the starting group too, when introExisting is on).
+ *   each group joining in a month gets `introPercent`% off for its first
+ *   `introMonths` paid months (not counting the summer pause; the starting
+ *   group too, when introExisting is on); nobody joins in the summer pause.
  * Returns { months: [{ month, full, intro, revenue, subs, joined, left, costs, costItems, net, paused }], price }
  */
 export function buildPlan({ assumptions = {}, start, months = 60, expenses = [], aiMonthly = null }) {
@@ -263,7 +264,7 @@ export function buildPlan({ assumptions = {}, start, months = 60, expenses = [],
   const ai = a.includeAi && num(aiMonthly) ? num(aiMonthly) : 0;
   const groups = [];
   const startN = Math.max(0, Number(a.startSubs) || 0);
-  if (startN) groups.push({ k: 0, n: startN, intro: !!a.introExisting });
+  if (startN) groups.push({ k: 0, n: startN, intro: !!a.introExisting, paid: 0 });
   const out = [];
   for (let k = 0; k < months; k++) {
     const m = addMonths(start, k);
@@ -273,12 +274,15 @@ export function buildPlan({ assumptions = {}, start, months = 60, expenses = [],
     if (k > 0 && calMonth(m) === 7) for (const g of groups) g.n *= 1 - june;
     const left = before - groups.reduce((x, g) => x + g.n, 0);
     const joined = paused ? 0 : newSubsInMonth(k, a);
-    if (joined) groups.push({ k, n: joined, intro: true });
+    if (joined) groups.push({ k, n: joined, intro: true, paid: 0 });
     const row = { month: m, full: 0, intro: 0, revenue: 0, subs: groups.reduce((x, g) => x + g.n, 0), joined, left, paused, costs: 0, costItems: [], net: 0 };
+    // The offer lasts for the first iM months actually paid, so months in
+    // the summer pause don't use it up.
     if (!paused) for (const g of groups) {
-      const onOffer = g.intro && k - g.k < iM;
+      const onOffer = g.intro && g.paid < iM;
       const v = g.n * price * (onOffer ? 1 - iP : 1);
       if (onOffer) row.intro += v; else row.full += v;
+      g.paid += 1;
     }
     row.revenue = row.full + row.intro;
     for (const e of expenses) { const c = expenseInMonth(e, m); if (c) row.costItems.push({ name: e.name, amount: c }); }
